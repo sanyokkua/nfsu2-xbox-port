@@ -297,10 +297,15 @@ dumps: identical, PSNR inf). Other agents ran games on the same Mac, so fps numb
 | Vibration | live 100 % -> 50 % with `RECOMP_RUMBLE_TRACE=1` while driving into walls | 642 reports up to `FF00`, then 99 up to `7F80` | works to SDL (no pad's motors here) |
 | Keyboard as Controller | settings.ini `keyboard=0` vs default | `[keyboard] on: arrows/WASD drive ...` only with the default; key events into the game need a person | works to SDL |
 | Performance Overlay | live On | counter top left in the menu shot (60 / 26) | works |
-| Logs | code: opens `<cwd>/../logs` (the player folder's `logs/`) | checked in the installed app (release checks) | see below |
+| Logs | live in the installed app (clean install, throwaway HOME) | Finder opened `<player folder>/logs/` (`install.log`, the game log) | works |
 
 Found:
 - Frame Rate's help promised "120 fps on a 120 Hz display" with no condition. At the default 4x the GPU alone takes
   13-14 ms a frame (over 8.3 ms), so 120 can't be reached there: the help now says it needs a Resolution Scale of 2x or
   less.
 - Nothing hidden: every row reaches the game. Motion Blur stays unproven by script.
+
+Release 0.1.5 checks (2026-11-28): `tools/make_dmg.sh` (DMG 5.2 MB, `dmg_no_game_code: PASS`, 182 disc files, 64 code
+windows); headless clean install from the mounted DMG with the ISO into a throwaway HOME: 366 s (other ports building
+and running on the same Mac), app 29 MB; the installed app: 60 s smoke (clean exit), menu Logs opened its folder;
+`tools/publish_check.sh`: PASS.
