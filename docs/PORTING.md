@@ -305,6 +305,11 @@ Found:
   less.
 - Nothing hidden: every row reaches the game. Motion Blur stays unproven by script.
 
+Widescreen check (from the HP Xbox audit, where `RECOMP_WIDESCREEN=1` stretched 4:3 games): a race frame with the
+default `RECOMP_WIDESCREEN=1` against `=0`, both shown 16:9. With 1 the game draws real 16:9 (round gauges and minimap,
+the car in proportion, more scene at the sides; with Square Pixels the frame is 3413x1920); with 0 it draws 4:3
+(2560x1920) and the picture is stretched (oval gauges, a wide car). The default stays 1.
+
 Release 0.1.5 checks (2026-11-28): `tools/make_dmg.sh` (DMG 5.2 MB, `dmg_no_game_code: PASS`, 182 disc files, 64 code
 windows); headless clean install from the mounted DMG with the ISO into a throwaway HOME: 366 s (other ports building
 and running on the same Mac), app 29 MB; the installed app: 60 s smoke (clean exit), menu Logs opened its folder;
