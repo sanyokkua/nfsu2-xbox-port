@@ -142,7 +142,8 @@ static const OverlayOption k_options[] = {
     { "Display", "Resolution Scale", "How many pixels the game draws: more is sharper and costs the GPU. "
       "Also in the game: Options > Video.", "Everything the game draws, from the next frame. Movies keep their own 640 x 480.",
       CHOICES(k_scale), 4, 0, NULL, NULL, NULL, get_scale, set_scale },
-    { "Display", "Frame Rate", "60 fps, or 120 fps on a 120 Hz display; 30 is the Xbox's own.", "Races and the city, from the next start. The menus already run at 60; race intros and shop scenes keep the game's pace.",
+    { "Display", "Frame Rate", "60 fps; 120 fps needs a 120 Hz display and a Resolution Scale of 2x or less "
+      "(at 4x the GPU can't keep up); 30 is the Xbox's own.", "Races and the city, from the next start. The menus already run at 60; race intros and shop scenes keep the game's pace.",
       CHOICES(k_fps), 0, 1, "fps", k_fps_v, apply_fps },
 
     { "Graphics", "Anti-Aliasing", "FXAA over the finished picture: smoother edges.",

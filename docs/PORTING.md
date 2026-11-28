@@ -270,3 +270,37 @@ SET_CLIP_MIN/MAX is always 0..zmax, so these are no-ops for NFSU2 as played; the
   the disassembler changes would change the lifted code with no symptom to fix.
 - Verified: `tools/smoke.sh` OK, the boot movies and the front end (profile dialog) render; the DMG checks and a clean
   install as in the release checklist.
+
+## 16. Overlay audit (2026-11-28)
+
+Every row the menu shows (16), on the dev build (M1 Pro, 4x scale, a 2560x1440 window), in a throwaway HOME. The game
+was driven by `RECOMP_PAD_SCRIPT` to a standing Quick Race (START x8, then A every 2.5 s from 21 s: profile No, Quick
+Race, Circuit, Resort Loop, options, Peugeot 206, Automatic); START at 62 s pauses it, which freezes the 3D scene (only the
+pause icon pulses, masked out). Rows were changed live by `NFSU2_OVERLAY_SCRIPT`; `RECOMP_GL_DUMP` every 30 frames gave
+the game's frames (no menu), matched to each state by file time. PSNR is against the paused baseline (two baseline
+dumps: identical, PSNR inf). Other agents ran games on the same Mac, so fps numbers are noisy.
+
+| Row | How verified | Evidence | Verdict |
+|---|---|---|---|
+| Display | settings.ini `fullscreen=0`, then live Full Screen, Window | `[apple] window over the whole panel 1728x1117 pt`; menu shot 2560x1440 -> 3456x2234; `Display Window` back | works |
+| Resolution Scale | live 4x -> 2.5x -> 2x -> 4x | `[options] resolution scale 250%`; dumps 3413 -> 1707 px wide at 2x, back to 3413 | works |
+| Frame Rate | settings.ini `fps=30`, `fps=120`, default 60 (restarts) | 30: `race/open-world cap: 30`, menus 59.6-59.8 fps, race 30.0 fps. 60: race 60.0 fps (GPU p50 13-14 ms at 4x). 120: `vblank 120.0 Hz`, `camera sequence over: uncapped`; under today's load 37 fps against 44 at 60 (A/B at 2x), so 120 not reached here; the owner's README shot shows 119 fps | works; help corrected (below) |
+| Anti-Aliasing | live On -> Off -> On | the FXAA pass the presenter uses (`fxaa_on`) dumps `_fxaa` frames only while On; plain vs FXAA 45.1 dB | works |
+| Anisotropic Filtering | live 16x -> Off -> 16x | paused race: 51.1 dB, the change on the road and walls at an angle; back to 16x: inf | works |
+| Square Pixels | live On -> Off -> On | game frame 3413x1920 -> 2560x1920 -> 3413x1920 | works |
+| Car Reflections | live On -> Off -> On | 43.2 dB, the change only on the player's car; back On: 85 dB | works |
+| Draw Distance | live Normal -> Far -> Normal (paused after 9 s of driving) | Far: a distant planter swaps to its finer model (69.3 dB, 2000 px); `[draw] scenery draw distance x2.00` at launch with `NFSU2_DRAW_DISTANCE=2`. Back to Normal in the paused frame kept the finer model | works (subtle; distant scenery only) |
+| Gamma | live Original -> Modern -> Warm -> Original (menu shots, outside the panel) | luma 23.1 -> 27.0 -> 18.9 -> 23.0 | works |
+| Effects | live Bloom -> Bloom + AO -> Off -> Bloom | 31.9 dB (luma 44.1 -> 42.2) and 41.8 dB (43.7); back to Bloom 85 dB | works |
+| Motion Blur | live and `NFSU2_BLUR_OFF=0`, 50 s of Quick Race on the throttle | a temporary counter (not committed) on the composite the row skips (the 320x240 ring at `02EBA380`/`02F05400` into a full-size surface) never fired, with the row On or Off: the scripted race never passes 64 mph and scripts can't steer | kept, unproven (needs a person at speed) |
+| Master Volume | live 50 % -> 100 % with `RECOMP_AUDIO_DUMP` (after the volume and limiter) | RMS per second 620-930 -> 1140-1900 | works |
+| Vibration | live 100 % -> 50 % with `RECOMP_RUMBLE_TRACE=1` while driving into walls | 642 reports up to `FF00`, then 99 up to `7F80` | works to SDL (no pad's motors here) |
+| Keyboard as Controller | settings.ini `keyboard=0` vs default | `[keyboard] on: arrows/WASD drive ...` only with the default; key events into the game need a person | works to SDL |
+| Performance Overlay | live On | counter top left in the menu shot (60 / 26) | works |
+| Logs | code: opens `<cwd>/../logs` (the player folder's `logs/`) | checked in the installed app (release checks) | see below |
+
+Found:
+- Frame Rate's help promised "120 fps on a 120 Hz display" with no condition. At the default 4x the GPU alone takes
+  13-14 ms a frame (over 8.3 ms), so 120 can't be reached there: the help now says it needs a Resolution Scale of 2x or
+  less.
+- Nothing hidden: every row reaches the game. Motion Blur stays unproven by script.
