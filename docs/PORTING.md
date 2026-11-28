@@ -311,6 +311,6 @@ the car in proportion, more scene at the sides; with Square Pixels the frame is 
 (2560x1920) and the picture is stretched (oval gauges, a wide car). The default stays 1.
 
 Release 0.1.5 checks (2026-11-28): `tools/make_dmg.sh` (DMG 5.2 MB, `dmg_no_game_code: PASS`, 182 disc files, 64 code
-windows); headless clean install from the mounted DMG with the ISO into a throwaway HOME: 366 s (other ports building
+windows); headless clean install from the mounted DMG with the ISO into a throwaway HOME: 225 s with the final DMG (366 s for the first build) (other ports building
 and running on the same Mac), app 29 MB; the installed app: 60 s smoke (clean exit), menu Logs opened its folder;
 `tools/publish_check.sh`: PASS.
