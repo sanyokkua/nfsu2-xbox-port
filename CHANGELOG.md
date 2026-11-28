@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.5 (2026-11-28)
+
+- Settings menu: the Frame Rate help now says that 120 fps needs a Resolution Scale of 2x or less.
+- Installed an earlier version? Open the new installer and choose **Rebuild**: it does not ask for the disc again, and
+  your saves and settings stay.
+
 ## 0.1.4 (2026-11-26)
 
 Two renderer fixes from the Harry Potter Goblet of Fire port.
