@@ -224,6 +224,10 @@ checked over 23,459 race steps in five runs; the identical logs below carry it o
     clock and the 60 Hz counter at the race setup is a change to the title's state; without it the race depends on the
     front end's length through the float times of section 3. Not proven to matter in practice: the clock was always
     fixed in the passing runs.
+- **Decision (owner, 2026-12-16): both stay proof-only.** The presentation random state and the fixed race start
+  are on only with `NFSU2_SEED`. Players run the title's own code: their race seed comes from the boot counter, so
+  every race differs anyway, and the proof runs already show that scale, picture shape, Detail Distance and stalls
+  leave a race unchanged.
 - Replays across sessions also need the same opponents and grid, which the title draws from its boot seed; that is
   the game's own randomness and should stay random outside the proof tools.
 
