@@ -6,7 +6,7 @@
 // options and picture effects, the game's Options > Camera rows (src/nfsu2_options_game.c), the host's sound
 // volume and the keyboard.
 //
-// Not here, because they hook NFSU2's own code and have no NFSU1 version yet: 120 fps, Vibration and Motion Blur.
+// Not here, because they hook NFSU2's own code and have no NFSU1 version yet: 120 fps and Vibration.
 // Detail Distance is NFSU1's own (nfsu2_hooks.c: sub_0004C0E0 and the car table).
 //
 // Live: every row. 60 fps changes between races (src/nfsu2_steplock.c), so a race never changes its step half way.
@@ -39,6 +39,7 @@ extern volatile int nv2a_mtl_fps_overlay, nv2a_mtl_fps_corner, nv2a_mtl_fps_size
 extern volatile float nfsu2_detail_distance;   // nfsu2_hooks.c
 extern volatile int nfsu2_wide_view;           // nfsu2_hooks.c
 extern volatile int nfsu2_fps60_want;          // nfsu2_steplock.c
+extern volatile int nv2a_mtl_no_speed_blur;         // mtl_render.m: 1 drops the speed blur's composite
 void nfsu2_picture_set(const char *screen);    // apple/mac_main.c
 }
 
@@ -89,6 +90,8 @@ static const char *const k_detail_v[] = {"1", "2", "4", "6", "8"};
 static void apply_detail(int choice, int) { static const float k[] = {1.0f, 2.0f, 4.0f, 6.0f, 8.0f}; nfsu2_detail_distance = k[choice]; }
 
 static void apply_fps60(int choice, int) { nfsu2_fps60_want = choice; }
+
+static void apply_motion_blur(int choice, int) { nv2a_mtl_no_speed_blur = !choice; }
 
 static const char *const k_gamma[] = {"Original", "Modern", "Warm"};
 static const char *const k_gamma_v[] = {"original", "modern", "warm"};
@@ -190,6 +193,13 @@ static const OverlayRow g_rows[] = {
    "Races and the garage look softer and deeper. The 2D menus and movies do not change.",
    "Bloom + AO costs the most speed, mostly at big scales.",
    k_fx, COUNT(k_fx), 0, 0, 0, "NFSU2_EFFECTS", k_fx_v, apply_fx, 0, 0, 0, 0, 0},
+  {OV_GRAPHICS, 0, "Motion Blur",
+   "The game's own speed blur: when the car goes fast, a soft copy of the street is laid over the picture. On is the "
+   "Xbox's look.",
+   "On: the street smears a little at speed, more the faster you go; your car and the speedometer stay sharp. Off: the "
+   "picture stays sharp at every speed.",
+   "None. Only the picture changes, at once; the race itself does not change.",
+   k_off_on, COUNT(k_off_on), 1, 0, 0, "NFSU2_MOTION_BLUR", k_01, apply_motion_blur, 0, 0, 0, 0, 0},
 
   // Sound
   {OV_SOUND, 0, "Master Volume",
