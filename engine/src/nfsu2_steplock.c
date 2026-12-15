@@ -31,6 +31,8 @@
  *   NFSU2_STALL=<r>:<ms>   sleep that long after race step r (a deterministic host hitch, for proofs).
  *   NFSU2_MEMDUMP=<dir>:<step>,<step>...  guest RAM at those race steps, for finding state (diagnostic).
  *   NFSU2_FLIP_STATS=1     every 600 flips: the flip interval in vblanks (histogram) and in wall ms (p50/p95/max).
+ *   NFSU2_SHOTS=<stem>:<step>,<step>...  the picture of those race steps as <stem>_r<step>.bmp (the renderer writes it
+ *                          at the next flip, with the RECOMP_GL_DUMP_SURF targets), for before/after comparisons.
  *
  * The hooks (nfsu2_hooks.c) call in from the game thread (step, flip, pad, clock reads) and the vblank handler. */
 #include "nfsu2_game.h"
@@ -503,6 +505,34 @@ unsigned long long nfsu2_steplock_steps(void)
     return s_steps;
 }
 
+/* The renderer's picture request (mtl_render.m); nothing without a renderer that writes pictures. */
+__attribute__((weak)) void nv2a_mtl_shot(const char *stem) { (void)stem; }
+
+static void shots(void)
+{
+    static char stem[480];
+    static long at[64];
+    static int n = -1;
+    if (n < 0) {
+        const char *v = getenv("NFSU2_SHOTS"), *c;
+        n = 0;
+        if (v && (c = strchr(v, ':')) && (size_t)(c - v) < sizeof stem) {
+            memcpy(stem, v, (size_t)(c - v));
+            for (c++; *c && n < 64; ) {
+                char *e;
+                at[n++] = strtol(c, &e, 10);
+                c = *e == ',' ? e + 1 : e + strlen(e);
+            }
+        }
+    }
+    for (int i = 0; i < n; i++)
+        if (at[i] == s_race_step) {
+            char path[512];
+            snprintf(path, sizeof path, "%s_r%05ld", stem, s_race_step);
+            nv2a_mtl_shot(path);
+        }
+}
+
 static void stall(void)
 {
     static long at = -2, ms;
@@ -559,6 +589,7 @@ void nfsu2_steplock_after_step(void)
             s_race_step = -1;
         if (s_race_step >= 0) {
             memdump();
+            shots();
             stall();
             nfsu2_overlay_test_step(s_race_step);
         }
