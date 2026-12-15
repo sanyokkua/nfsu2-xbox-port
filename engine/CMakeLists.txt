@@ -53,6 +53,7 @@ set(GAME_SOURCES
     src/nfsu2_logic.c
     src/nfsu2_options_game.c
     src/nfsu2_hooks.c
+    src/nfsu2_host.c
     src/nfsu2_stub.c
 )
 
