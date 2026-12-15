@@ -165,7 +165,7 @@ int nfsu2_game_main(void)
     xbox_guest_pin(0);
     setvbuf(stdout, NULL, _IONBF, 0);
     setvbuf(stderr, NULL, _IONBF, 0);
-    printf("=== Need for Speed: Underground (Xbox) - static recompilation ===\n");
+    printf("=== Need for Speed: Underground 2 (Xbox) - static recompilation ===\n");
     install_crash_reporter();
     if (getenv("NFSU2_EXIT_TRACE"))
         atexit(dump_guest_state);
