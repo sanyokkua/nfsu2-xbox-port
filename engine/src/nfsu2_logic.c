@@ -9,6 +9,7 @@
 #include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <math.h>
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
@@ -131,6 +132,35 @@ float nfsu2_hud_shift(float centre, float aspect)
     if (centre > 360.0f)
         return by;
     return 0.0f;
+}
+
+/* NFSU2's widescreen rules at a picture shape (width / height). The HUD offset of sub_0013A3C0: 320 x (shape x 3/4
+ * - 1), worked out in double so that 16:9 gives the title's own float 106.67 (0x42D55555); 0 at 4:3 and narrower. */
+float nfsu2_wide_shift(double aspect)
+{
+    return aspect > 4.0 / 3.0 + 1e-6 ? (float)(320.0 * (aspect * 0.75 - 1.0)) : 0.0f;
+}
+
+/* The projection's vertical-angle ratio (sub_000A33F0 stores 0.5625 in widescreen, times 0.5 split screen and 1.21
+ * player views): rescaled from the title's 9/16 to 1 / shape. 16:9 is returned untouched. */
+float nfsu2_wide_ratio(float ratio, double aspect)
+{
+    if (fabs(aspect - 16.0 / 9.0) < 1e-6)
+        return ratio;
+    return (float)(ratio * (1.0 / aspect) / 0.5625);
+}
+
+/* Hor+: the camera angle word (65536 a turn) whose half horizontal angle (word x mult x 0.5) has a tangent shape x 3/4
+ * that of the original's, so the picture widens without a change of scale; 4:3 keeps the word. */
+uint16_t nfsu2_hor_plus_word(uint16_t word, double mult, double aspect)
+{
+    const double turn = 6.283185307179586 / 65536.0;
+    double half = word * mult * 0.5 * turn, wide, w;
+    if (mult <= 0.0 || half <= 0.0 || half >= 1.5707963267948966)
+        return word;
+    wide = atan(tan(half) * aspect * 0.75);
+    w = wide / turn / (mult * 0.5) + 0.5;
+    return w >= 65535.0 ? 65535 : (uint16_t)w;
 }
 
 /* ---- step lock ------------------------------------------------------------------------------------------------ */

@@ -149,6 +149,35 @@ static void test_hud(void)
     CHECK(nfsu2_hud_shift(0.0f, 4.0f / 3.0f) == 0.0f && nfsu2_hud_shift(640.0f, 4.0f / 3.0f) == 0.0f);
 }
 
+/* NFSU2's own widescreen HUD offset (sub_0013A3C0) at a picture shape, and the vertical-angle ratio of its
+ * projection: the title's exact numbers at 16:9 and 4:3. */
+static void test_wide(void)
+{
+    float f;
+    uint32_t bits;
+    f = nfsu2_wide_shift(16.0 / 9.0);
+    memcpy(&bits, &f, 4);
+    CHECK(bits == 0x42D55555u);                         /* the title's +106.67 */
+    CHECK(nfsu2_wide_shift(4.0 / 3.0) == 0.0f && nfsu2_wide_shift(1.2) == 0.0f);
+    CHECK(fabsf(nfsu2_wide_shift(1.6) - 64.0f) < 1e-4f);
+    CHECK(fabsf(nfsu2_wide_shift(3456.0 / 2234.0) - 51.2802f) < 1e-3f);
+    /* the ratio: the title's 0.5625 (x 1.21 for player views) kept at 16:9, 1 / shape in between */
+    CHECK(nfsu2_wide_ratio(0.5625f, 16.0 / 9.0) == 0.5625f);
+    CHECK(nfsu2_wide_ratio(0.5625f * 1.21f, 16.0 / 9.0) == 0.5625f * 1.21f);
+    CHECK(fabsf(nfsu2_wide_ratio(0.5625f, 1.6) - 0.625f) < 1e-6f);
+    CHECK(fabsf(nfsu2_wide_ratio(0.5625f, 4.0 / 3.0) - 0.75f) < 1e-6f);
+    /* Hor+: the half angle's tangent grows by shape x 3/4; 4:3 keeps the word */
+    {
+        const double turn = 6.283185307179586 / 65536.0;
+        uint16_t w = 13016, w169 = nfsu2_hor_plus_word(w, 1.1, 16.0 / 9.0);
+        double t0 = tan(w * 1.1 * 0.5 * turn), t1 = tan(w169 * 1.1 * 0.5 * turn);
+        CHECK(nfsu2_hor_plus_word(w, 1.1, 4.0 / 3.0) == w && nfsu2_hor_plus_word(w, 1.0, 4.0 / 3.0) == w);
+        CHECK(fabs(t1 / t0 - 4.0 / 3.0) < 1e-3);
+        CHECK(w169 > w && nfsu2_hor_plus_word(w, 1.0, 1.6) > w && nfsu2_hor_plus_word(w, 1.0, 1.6) < w169);
+        CHECK(nfsu2_hor_plus_word(30000, 1.0, 4.0) < 32768);    /* never past a half turn */
+    }
+}
+
 static void test_detail(void)
 {
     /* the size the game sees: unchanged at x1, multiplied above, 0 and negatives (not in view) kept */
@@ -292,6 +321,7 @@ int main(void)
     test_watchdog();
     test_hud();
     test_detail();
+    test_wide();
     test_step_lock();
     test_pause();
     puts(s_failed ? "nfsu2_logic_test: FAILED" : "nfsu2_logic_test: ok");

@@ -85,6 +85,21 @@ void nfsu2_overlay_test_step(long race_step) {
   }
 }
 
+// Dev only (NFSU2_WATCH, nfsu2_hooks.c): 's' takes an overlay shot (NFSU2_OVERLAY_SHOT), 'f' presses F1.
+void nfsu2_dev_overlay(char what) {
+  if (what == 's') {
+    __atomic_add_fetch(&core().shot_pending, 1, __ATOMIC_RELAXED);
+  } else if (what == 'f') {
+    post_key("F1", true, 0);
+    post_key("F1", false, 0);
+  }
+}
+
+void nfsu2_dev_key(const char *name) {
+  post_key(name, true, 0);
+  post_key(name, false, 0);
+}
+
 // Tests: 0 turns the chord guard off.
 void nfsu2_pad_set_chord_window(double ms) { g_guard_ms = ms; }
 

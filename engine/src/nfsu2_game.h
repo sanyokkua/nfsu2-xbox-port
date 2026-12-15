@@ -32,6 +32,8 @@ void nfsu2_host_init(void);              /* timer watchdog, R3 hook */
 void overlay_host_pause(int paused);     /* the settings menu opens (1) or closes (0): the overlay's render thread */
 void nfsu2_pause_pad_state(uint32_t state);   /* after XInputGetState: the menu's Start press, while driving */
 void nfsu2_overlay_test_step(long race_step); /* NFSU2_PAUSE_TEST (overlay/nfsu2_pad.cpp): after each game step */
+void nfsu2_dev_overlay(char what);       /* NFSU2_WATCH (dev): 's' overlay shot, 'f' F1 (overlay/nfsu2_pad.cpp) */
+void nfsu2_dev_key(const char *name);    /* NFSU2_WATCH (dev): press and let go a key, as the overlay sees it */
 
 /* ---- step lock (nfsu2_steplock.c) ---- */
 int      nfsu2_steplock_on(void);           /* NFSU2_STEP_LOCK=30 */
@@ -55,6 +57,9 @@ uint32_t nfsu2_guest_memmove(uint8_t *mem, uint32_t dst, uint32_t src, uint32_t 
 int   nfsu2_stream_not_ready(uint32_t magic, uint32_t pending, uint32_t descriptor);
 int   nfsu2_scan_saves(const char *title_dir, char *stem, size_t cap);
 float nfsu2_hud_shift(float centre, float aspect);
+float nfsu2_wide_shift(double aspect);              /* NFSU2's widescreen HUD offset at a shape (106.67 at 16:9) */
+float nfsu2_wide_ratio(float ratio, double aspect); /* its projection's vertical ratio, 9/16 -> 1 / shape */
+uint16_t nfsu2_hor_plus_word(uint16_t word, double mult, double aspect); /* Hor+ camera angle word */
 /* Detail distance: the factor (1 = the original, 2, 4, 6, 8; anything else reads as 1) and the scaled on-screen size the
  * game's model choice sees. */
 float nfsu2_detail_factor(const char *value);
