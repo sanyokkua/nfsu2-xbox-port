@@ -217,11 +217,14 @@ void nfsu2_steplock_race_setup(void)
     }
 }
 
-/* The sound code (0x66000-0x95FFF: the EA sound and music library and the game's sound objects) draws from the game's
- * random state too: engine and effect variations, the music shuffle. Its draws follow the sound hardware and the music
- * stream, which run on their own clocks (on an Xbox as well), so they shift the sequence the race's cars and traffic
- * get by a host-dependent number of draws. NFSU2_SOUND_RNG=1 (on with NFSU2_SEED) gives them a state of their own;
- * every other draw keeps [0x38E094]. Same generator, same distribution. */
+/* Presentation code draws from the game's random state too, a host-dependent number of times:
+ *   - the sound code (0x66000-0x95FFF: the EA sound and music library and the game's sound objects): engine and effect
+ *     variations, the music shuffle. Its draws follow the sound hardware and the music stream, which run on their own
+ *     clocks (on an Xbox as well);
+ *   - a car-render particle emitter, sub_00203150 (called by the renderer, sub_000ADF60 -> sub_0020A570): its spawn
+ *     draws (0x20324E, 0x20325B) differed between runs from about race step 4040 (cause not found).
+ * They shift the sequence the race's cars and traffic get. NFSU2_SOUND_RNG=1 (on with NFSU2_SEED) gives them a state of
+ * their own; every other draw keeps [0x38E094]. Same generator, same distribution. */
 static int s_sound_rng = -1;
 
 int nfsu2_steplock_draw_begin(uint32_t ret)
@@ -232,7 +235,7 @@ int nfsu2_steplock_draw_begin(uint32_t ret)
         if (s_sound_rng)
             fprintf(stderr, "[steplock] the sound code draws from a random state of its own (NFSU2_SOUND_RNG)\n");
     }
-    if (!s_sound_rng || ret < 0x00066000u || ret >= 0x00096000u)
+    if (!s_sound_rng || !((ret >= 0x00066000u && ret < 0x00096000u) || ret == 0x0020324Eu || ret == 0x0020325Bu))
         return 0;
     s_saved_state = G32(RANDOM_STATE);
     G32(RANDOM_STATE) = s_sound_state;
@@ -582,9 +585,9 @@ void nfsu2_steplock_after_step(void)
             fprintf(s_log, "%s%x", i ? "," : "", s_draw[i]);
         s_ndraw = 0;
     }
-    fprintf(s_log, " | vb=%lld tvb=%u wall=%.6f late=%u dropped=%lld load=%u fx=%ld\n", vblanks(),
-            G32(TITLE_VBLANKS), ts.tv_sec + ts.tv_nsec * 1e-9, s_state.late, s_state.dropped, G32(0x00428E30u),
-            s_fixed_step);
+    fprintf(s_log, " | vb=%lld tvb=%u wall=%.6f late=%u dropped=%lld load=%u fx=%ld fdt=%08x lod=%u\n",
+            vblanks(), G32(TITLE_VBLANKS), ts.tv_sec + ts.tv_nsec * 1e-9, s_state.late, s_state.dropped,
+            G32(0x00428E30u), s_fixed_step, G32(0x004289C8u), G32(0x003EA648u));
     if ((s_steps & 63) == 0)
         fflush(s_log);
 }
