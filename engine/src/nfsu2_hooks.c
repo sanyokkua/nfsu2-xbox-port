@@ -59,9 +59,21 @@ extern void sub_0004B150_gen(void);   /* random integer below n, global state */
 extern void sub_0004B190_gen(void);   /* random float below x, global state */
 extern void sub_0004B0D0_gen(void);   /* random integer below n, own state */
 extern void sub_0004B100_gen(void);   /* random float below x, own state */
+extern void sub_002618F0_gen(void);   /* VP6: decode one movie frame */
+extern void sub_00129610_gen(void);   /* a movie's file name */
+extern void sub_00076A70_gen(void);   /* audio: take the six volume levels */
+extern void sub_001105C0_gen(void);   /* text: the string of a label hash (edx) */
+extern void sub_000CE8D0_gen(void);   /* Options > Video: build the screen's rows */
+extern void sub_000B5140_gen(void);   /* Speedometer Units row: a message (left, right ...) */
+extern void sub_000B51A0_gen(void);   /* Speedometer Units row: show its label and value */
+extern void sub_0012B7E0_gen(void);   /* a list row's destructor (thiscall, flags; bit 0 frees it) */
 
 /* Lifted functions called from here (declared in recomp_funcs.h; named so that regen keeps their plain names):
- *   sub_0032BFF0 / sub_0032C012 DirectSound lock / unlock     sub_00334F97 AC'97 channel re-arm */
+ *   sub_0032BFF0 / sub_0032C012 DirectSound lock / unlock     sub_00334F97 AC'97 channel re-arm
+ *   sub_00166300 front end: send a message to its listeners
+ *   sub_0003ED50 operator new      sub_0012AF20 a list row's constructor    sub_0015B2E0 a screen: add a list row
+ *   sub_0012B3B0 a row's arrow flash      sub_00118BF0 an FEng string: set its text hash
+ *   sub_001160C0 a name's hash     sub_00144310 an FEng package: object by hash      sub_00118CE0 an FEng object: hide */
 
 /* ---- runtime facilities with no public header ----------------------------------------------------------------- */
 
@@ -99,14 +111,30 @@ void nv2a_pb_trap_taken(void);
 
 #define DUMMY_RETURN    0x001C69BEu   /* int3 padding: the return address of calls made from here */
 
-/* Call a lifted function: push the arguments last to first, then a return address; cdecl callers drop them. */
-static void guest_call_cdecl(void (*fn)(void), int nargs, const uint32_t *args)
+/* Call a lifted function: push the arguments last to first, then a return address (`from`: the title's own call site
+ * for the same call, else the padding address); cdecl callers drop them. */
+static void guest_call_cdecl_from(void (*fn)(void), uint32_t from, int nargs, const uint32_t *args)
 {
     for (int i = nargs - 1; i >= 0; i--)
         PUSH32(esp, args[i]);
-    PUSH32(esp, DUMMY_RETURN);
+    PUSH32(esp, from);
     fn();
     esp += 4u * (uint32_t)nargs;
+}
+
+static void guest_call_cdecl(void (*fn)(void), int nargs, const uint32_t *args)
+{
+    guest_call_cdecl_from(fn, DUMMY_RETURN, nargs, args);
+}
+
+/* thiscall: the callee pops its own arguments. */
+static void guest_call_this(void (*fn)(void), uint32_t self, uint32_t from, int nargs, const uint32_t *args)
+{
+    for (int i = nargs - 1; i >= 0; i--)
+        PUSH32(esp, args[i]);
+    PUSH32(esp, from);
+    ecx = self;
+    fn();
 }
 
 /* ---- ICALL diagnostics (the runtime calls these) ---------------------------------------------------------------- */
@@ -779,6 +807,434 @@ static void hud_reshift(double a)
     }
 }
 
+/* ---- movies ----------------------------------------------------------------------------------------------------
+ * The movies (EA and THX logos, the presenter, the story) are VP6 streams; the title's own decoder runs lifted.
+ * Decoding is timed: every 300 frames a [movie] line gives the mean and worst decode time and the frames per second.
+ *
+ * The logos and the story movies ignore a press. Holding A for 1.5 s ends the movie the way the title ends one it
+ * cannot play: the message the movie start sends then (sub_0016CD70: thiscall sub_00166300 on the front end 0x406C60,
+ * message 0xC3960EB9, 0; the movie screen's handler stops the movie). A movie is on while [0x3FBBF4] is set and
+ * [0x3FBBFC] is 1. Once per movie: armed again when the title builds a movie's file name, or a new decoder starts.
+ * NFSU2_SKIP=0 turns it off. There is no progress bar: the renderer in this tree has no hook to draw one. */
+#define MOVIE_ON        0x003FBBF4u
+#define MOVIE_STATE     0x003FBBFCu
+#define FE_OBJECT       0x00406C60u
+#define FE_MOVIE_END    0xC3960EB9u
+
+enum { PAD_SLOTS = 4 };
+static struct { uint32_t handle; unsigned a; double at; } s_pad_a[PAD_SLOTS];   /* the A level per pad, as last read */
+static Nfsu2Skip s_skip;
+static char s_movie[64];
+
+/* After the title's XInputGetState (game thread): the A button's analog level of that pad (XINPUT_STATE +6). */
+static void movie_pad_state(uint32_t handle, uint32_t state)
+{
+    int i, free_slot = -1;
+    for (i = 0; i < PAD_SLOTS && s_pad_a[i].handle != handle; i++)
+        if (!s_pad_a[i].handle && free_slot < 0)
+            free_slot = i;
+    if (i == PAD_SLOTS) {
+        if (free_slot < 0)
+            return;
+        i = free_slot;
+        s_pad_a[i].handle = handle;
+    }
+    s_pad_a[i].a = MEM8(state + 6);
+    s_pad_a[i].at = wall_s();
+}
+
+static unsigned movie_pad_level(double now)
+{
+    unsigned best = 0;
+    for (int i = 0; i < PAD_SLOTS; i++)
+        if (s_pad_a[i].handle && now - s_pad_a[i].at < 0.25 && s_pad_a[i].a > best)
+            best = s_pad_a[i].a;
+    return best;
+}
+
+static void movie_end_now(void)
+{
+    uint32_t keep_eax = eax, keep_ecx = ecx, keep_edx = edx;
+    PUSH32(esp, 0);
+    PUSH32(esp, FE_MOVIE_END);
+    PUSH32(esp, 0x0016CD8Eu);          /* as from sub_0016CD70 */
+    ecx = FE_OBJECT;
+    sub_00166300();                    /* thiscall: pops its two arguments */
+    eax = keep_eax;
+    ecx = keep_ecx;
+    edx = keep_edx;
+}
+
+static void movie_hold_check(uint32_t decoder, double now)
+{
+    static int on = -1;
+    static uint32_t last_decoder;
+    float progress;
+    int on_screen;
+
+    if (on < 0) {
+        const char *e = getenv("NFSU2_SKIP");
+        on = !(e && !strcmp(e, "0"));
+        fprintf(stderr, "[movie] hold A 1.5 s to skip: %s\n", on ? "on" : "off (NFSU2_SKIP=0)");
+    }
+    if (!on)
+        return;
+    if (decoder != last_decoder) {
+        last_decoder = decoder;
+        nfsu2_skip_arm(&s_skip);
+    }
+    on_screen = MEM32(MOVIE_ON) != 0 && MEM32(MOVIE_STATE) == 1;
+    if (nfsu2_skip_tick(&s_skip, on_screen, movie_pad_level(now), now, &progress)) {
+        fprintf(stderr, "[movie] A held 1.5 s: %s skipped\n", s_movie[0] ? s_movie : "movie");
+        movie_end_now();
+    }
+}
+
+/* cdecl (decoder, data, size, width, height): one frame into the decoder's next buffer. */
+void sub_002618F0(void)
+{
+    static unsigned long frames, batch;
+    static double sum, worst, batch_t0;
+    double t0 = wall_s(), dt;
+
+    movie_hold_check(MEM32(esp + 4), t0);
+    sub_002618F0_gen();
+    dt = (wall_s() - t0) * 1000.0;
+    if (batch++ == 0)
+        batch_t0 = t0;
+    frames++;
+    sum += dt;
+    worst = dt > worst ? dt : worst;
+    if (batch == 300) {
+        fprintf(stderr, "[movie] decoder: %lu frames so far; the last 300 took %.2f ms each (worst %.2f), "
+                        "%.1f frames a second\n", frames, sum / 300.0, worst, 300.0 / (wall_s() - batch_t0));
+        batch = 0;
+        sum = worst = 0.0;
+    }
+}
+
+/* cdecl (buffer, size, name): the title writes a movie's path (a path to the MOVIES folder, the name, a language suffix) into buffer. */
+void sub_00129610(void)
+{
+    uint32_t buf = MEM32(esp + 4);
+    int i;
+    sub_00129610_gen();
+    for (i = 0; i < (int)sizeof s_movie - 1 && buf && MEM8(buf + (uint32_t)i); i++)
+        s_movie[i] = (char)MEM8(buf + (uint32_t)i);
+    s_movie[i] = 0;
+    nfsu2_skip_arm(&s_skip);
+    fprintf(stderr, "[movie] %s\n", s_movie);
+}
+
+/* ---- the game's volume levels ----------------------------------------------------------------------------------
+ * The Xbox game never keeps its Options > Audio levels: they live in the options object (0x406CA0), and the block at
+ * 0x406CE8 (+4 speech, +8 menu music, +0xC game music, +0x10 effects, +0x14 engine, +0x18 tires; floats 0..1) is
+ * handed to the audio manager by sub_00076A70 (thiscall, the block, ret 4). The profile writer copies them, but
+ * nothing reads them back. Here they go to nfsu2x_options.txt. The saved levels are written into the block before the
+ * call that applies a profile (from sub_00141070, return 0x00141262), and once at start, for a player without a
+ * profile: at the first frame where the audio manager ([0x391F84]) holds the block (its +0x38, set when it starts), the
+ * hook hands them over itself. Every other call (a slider moved) saves the levels that changed. */
+#define VOLUME_BLOCK     0x00406CE8u
+#define PROFILE_APPLIED  0x00141262u
+#define AUDIO_MANAGER    0x00391F84u
+
+static int s_volume_at_start;          /* the start's own hand-over is running */
+
+static void volume_log(const float v[6], const char *how)
+{
+    fprintf(stderr, "[options] volumes: speech %.0f%%, menu music %.0f%%, game music %.0f%%, effects %.0f%%, "
+                    "engine %.0f%%, tires %.0f%%%s\n", v[0] * 100, v[1] * 100, v[2] * 100, v[3] * 100, v[4] * 100,
+            v[5] * 100, how);
+}
+
+void sub_00076A70(void)
+{
+    uint32_t from = MEM32(esp), block = MEM32(esp + 4);
+    float level[6], saved[6];
+    unsigned known = nfsu2_volumes_saved(saved);
+
+    if (block == VOLUME_BLOCK) {
+        for (int i = 0; i < 6; i++)
+            level[i] = MEMF(block + 4u + 4u * (uint32_t)i);
+        if (from == PROFILE_APPLIED || s_volume_at_start) {
+            unsigned changed = nfsu2_volumes_restore(level, saved, known);
+            for (int i = 0; i < 6; i++)
+                MEMF(block + 4u + 4u * (uint32_t)i) = level[i];
+            volume_log(level, !known ? " (the game's own; none saved)" : !changed ? " (as saved)"
+                              : s_volume_at_start ? " (from the file, at start)" : " (from the file, as the player loads)");
+        } else if (nfsu2_volumes_differ(level, saved, known)) {
+            nfsu2_volumes_save(level);
+            volume_log(level, " (saved)");
+        }
+    }
+    sub_00076A70_gen();
+}
+
+/* Once a frame until done: the start's hand-over, when levels are saved. */
+static void volume_frame(void)
+{
+    static int done;
+    float saved[6];
+    uint32_t mgr, block = VOLUME_BLOCK;
+    if (done || !(mgr = MEM32(AUDIO_MANAGER)) || MEM32(mgr + 0x38) != VOLUME_BLOCK)
+        return;
+    done = 1;
+    if (!nfsu2_volumes_saved(saved))
+        return;
+    uint32_t keep_eax = eax, keep_ecx = ecx, keep_edx = edx;
+    s_volume_at_start = 1;
+    guest_call_this(sub_00076A70, mgr, DUMMY_RETURN, 1, &block);
+    s_volume_at_start = 0;
+    eax = keep_eax;
+    ecx = keep_ecx;
+    edx = keep_edx;
+}
+
+/* ---- text for the port's rows -----------------------------------------------------------------------------------
+ * The title keeps its language table as (label hash, string address) pairs ([0x3FBC28], [0x3FBC20] of them) and finds
+ * a string with sub_001105C0 (hash in edx, address in eax, 0 when missing). The rows below use hashes of their own
+ * (0x4E465300 + n, not in the table: checked once it is loaded); their strings live in guest memory taken once. */
+#define TEXT_TABLE       0x003FBC28u
+#define TEXT_COUNT       0x003FBC20u
+#define OWN_HASH(n)      (0x4E465300u + (uint32_t)(n))
+#define TEXT_OFF         0x0000CCFAu    /* the title's own "Off" and "On" (Jump Camera's) */
+#define TEXT_ON          0x0000063Cu
+
+static const char *const k_own_text[] = {
+    "Resolution Scale", "1x", "1.5x", "2x", "2.5x", "3x", "4x", "5x", "6x", "7x", "8x",
+    "Picture", "4:3", "16:9", "Screen", "Car Reflections",
+};
+enum { OWN_TEXTS = (int)(sizeof k_own_text / sizeof k_own_text[0]) };
+static uint32_t s_own_addr[OWN_TEXTS];
+
+static void own_text_init(void)
+{
+    uint32_t size = 0, at;
+    if (s_own_addr[0])
+        return;
+    for (int i = 0; i < OWN_TEXTS; i++)
+        size += (uint32_t)strlen(k_own_text[i]) + 1;
+    at = xbox_ContiguousAlloc(size, 16);
+    if (!at) {
+        fprintf(stderr, "[options] no guest memory for the rows' text\n");
+        return;
+    }
+    for (int i = 0; i < OWN_TEXTS; i++) {
+        uint32_t n = (uint32_t)strlen(k_own_text[i]) + 1;
+        memcpy((void *)XBOX_PTR(at), k_own_text[i], n);
+        s_own_addr[i] = at;
+        at += n;
+    }
+}
+
+void sub_001105C0(void)
+{
+    static uint32_t checked_table;
+    uint32_t h = edx;
+
+    if (h - OWN_HASH(0) < (uint32_t)OWN_TEXTS && s_own_addr[0]) {
+        uint32_t table = MEM32(TEXT_TABLE), count = MEM32(TEXT_COUNT);
+        if (table && table != checked_table) {      /* a hash of ours that the title also uses would lose its text */
+            checked_table = table;
+            for (uint32_t i = 0; i < count; i++)
+                if (MEM32(table + 8u * i) - OWN_HASH(0) < (uint32_t)OWN_TEXTS)
+                    fprintf(stderr, "[options] text hash %08X is also the title's\n", MEM32(table + 8u * i));
+        }
+        eax = s_own_addr[h - OWN_HASH(0)];
+        esp += 4;
+        return;
+    }
+    sub_001105C0_gen();
+}
+
+/* ---- rows in the game's Options > Video screen ------------------------------------------------------------------
+ * The screen (sub_000CE8D0) has one row, Screen Size, and the colour calibration panel. Three rows are added after it,
+ * the same rows as in the settings menu, and both always show the same value: Resolution Scale, Picture and Car
+ * Reflections. Each is a list row of the kind the Gameplay screen builds (0x54 bytes: sub_0003ED50, then
+ * sub_0012AF20 on the screen's +0x100 +0x110 +0x118 +0x120 lists, then sub_0015B2E0 adds it), with a copy of the
+ * Speedometer Units row's method table (0x34EFD0, 18 entries) of its own, so the two methods the copy keeps (its
+ * message handler sub_000B5140 and its text refresh sub_000B51A0) can tell the port's rows by that table. The panel
+ * would cover the new rows: its three objects are hidden. */
+#define SPEEDO_VTABLE    0x0034EFD0u
+#define VTABLE_BYTES     0x48u
+#define MSG_LEFT         0x9120409Eu
+#define MSG_RIGHT        0xB5971BF1u
+
+enum { VROW_SCALE, VROW_PICTURE, VROW_REFLECT, VROW_N };
+static uint32_t s_vrow_table[VROW_N];      /* guest address of each row's method table copy */
+static uint32_t s_vrow_live[VROW_N];       /* the row on screen (0 when none) and the choice it shows: the settings */
+static int s_vrow_shown[VROW_N];           /* menu can change a value while the screen is up */
+
+static int vrow_kind(uint32_t row)
+{
+    uint32_t vt = row ? MEM32(row) : 0;
+    for (int k = 0; k < VROW_N; k++)
+        if (vt && vt == s_vrow_table[k])
+            return k;
+    return -1;
+}
+
+static int vrow_count(int k)
+{
+    return k == VROW_SCALE ? nfsu2_option_count(1) : k == VROW_PICTURE ? 3 : 2;
+}
+
+static int vrow_get(int k)
+{
+    return k == VROW_SCALE ? nfsu2_option_get(1) : k == VROW_PICTURE ? nfsu2_picture_get() : nfsu2_option_get(0);
+}
+
+static void vrow_set(int k, int choice)
+{
+    if (k == VROW_SCALE)
+        nfsu2_option_set(1, choice);
+    else if (k == VROW_PICTURE)
+        nfsu2_picture_choose(choice);
+    else
+        nfsu2_option_set(0, choice);
+}
+
+static uint32_t vrow_label(int k)
+{
+    return OWN_HASH(k == VROW_SCALE ? 0 : k == VROW_PICTURE ? 11 : 15);
+}
+
+static uint32_t vrow_value(int k, int choice)
+{
+    if (k == VROW_SCALE)
+        return OWN_HASH(1 + choice);
+    if (k == VROW_PICTURE)
+        return OWN_HASH(12 + choice);
+    return choice ? TEXT_ON : TEXT_OFF;
+}
+
+/* The row's two FEng strings (+0x2C label, +0x30 value) get their text hashes, as the title's refresh does. */
+static void vrow_show(uint32_t row, int k)
+{
+    uint32_t args[2];
+    args[0] = MEM32(row + 0x2C);
+    args[1] = vrow_label(k);
+    guest_call_cdecl_from(sub_00118BF0, 0x000B51B1u, 2, args);
+    s_vrow_live[k] = row;
+    s_vrow_shown[k] = vrow_get(k);
+    args[0] = MEM32(row + 0x30);
+    args[1] = vrow_value(k, s_vrow_shown[k]);
+    guest_call_cdecl_from(sub_00118BF0, 0x000B51CEu, 2, args);
+}
+
+/* Once a frame (game thread): a row on screen whose value was changed elsewhere (the settings menu) shows it. */
+static void vrow_frame(void)
+{
+    for (int k = 0; k < VROW_N; k++) {
+        uint32_t row = s_vrow_live[k];
+        if (row && MEM32(row) == s_vrow_table[k] && vrow_get(k) != s_vrow_shown[k]) {
+            uint32_t keep_eax = eax, keep_ecx = ecx, keep_edx = edx;
+            vrow_show(row, k);
+            eax = keep_eax;
+            ecx = keep_ecx;
+            edx = keep_edx;
+        }
+    }
+}
+
+/* thiscall (row; flags), ret 4: the port's rows leave the screen with it. */
+void sub_0012B7E0(void)
+{
+    for (int k = 0; k < VROW_N; k++)
+        if (s_vrow_live[k] == ecx)
+            s_vrow_live[k] = 0;
+    sub_0012B7E0_gen();
+}
+
+/* thiscall (row), no stack arguments. */
+void sub_000B51A0(void)
+{
+    uint32_t row = ecx;
+    int k = vrow_kind(row);
+    if (k < 0) {
+        sub_000B51A0_gen();
+        return;
+    }
+    vrow_show(row, k);
+    esp += 4;
+}
+
+/* thiscall (row; ?, message), ret 8. Left and right step the value (and wrap); then, as for the title's rows, the arrow
+ * flash for the message and the text refresh. */
+void sub_000B5140(void)
+{
+    uint32_t row = ecx, msg = MEM32(esp + 8);
+    int k = vrow_kind(row), now, next;
+    if (k < 0) {
+        sub_000B5140_gen();
+        return;
+    }
+    now = vrow_get(k);
+    next = nfsu2_menu_step(msg, now, vrow_count(k));
+    if (next != now)
+        vrow_set(k, next);
+    guest_call_this(sub_0012B3B0, row, 0x000B5171u, 1, &msg);
+    vrow_show(row, k);
+    esp += 12;
+}
+
+static void vrow_add(uint32_t screen, int k)
+{
+    uint32_t size = 0x54, row, lists[5], add[2];
+
+    if (!s_vrow_table[k]) {
+        s_vrow_table[k] = xbox_ContiguousAlloc(VTABLE_BYTES, 16);
+        if (!s_vrow_table[k])
+            return;
+        memcpy((void *)XBOX_PTR(s_vrow_table[k]), (const void *)XBOX_PTR(SPEEDO_VTABLE), VTABLE_BYTES);
+    }
+    guest_call_cdecl_from(sub_0003ED50, 0x000CEAD4u, 1, &size);
+    row = eax;
+    if (!row)
+        return;
+    lists[0] = screen + 0x100;
+    lists[1] = screen + 0x110;
+    lists[2] = screen + 0x118;
+    lists[3] = screen + 0x120;
+    lists[4] = 1;
+    guest_call_this(sub_0012AF20, row, 0x000CEB0Cu, 5, lists);
+    MEM32(row) = s_vrow_table[k];
+    add[0] = row;
+    add[1] = 1;
+    guest_call_this(sub_0015B2E0, screen, 0x000CEB23u, 2, add);
+}
+
+static void hide_object(uint32_t screen, uint32_t name)
+{
+    uint32_t args[2];
+    guest_call_cdecl_from(sub_001160C0, 0x000CE9A5u, 1, &name);
+    args[0] = MEM32(screen + 4);
+    args[1] = eax;
+    guest_call_cdecl_from(sub_00144310, 0x000CE9ACu, 2, args);
+    if (eax) {
+        args[0] = eax;
+        guest_call_cdecl_from(sub_00118CE0, 0x000CE918u, 1, args);
+    }
+}
+
+/* thiscall (screen), no stack arguments: Options > Video is being built. */
+void sub_000CE8D0(void)
+{
+    uint32_t screen = ecx, keep_esi = esi, keep_edi = edi;
+    sub_000CE8D0_gen();
+    own_text_init();
+    if (!s_own_addr[0])
+        return;
+    for (int k = 0; k < VROW_N; k++)
+        vrow_add(screen, k);
+    hide_object(screen, 0x0034F424u);   /* ColorCal_Logo */
+    hide_object(screen, 0x0034F414u);   /* ColorCal_Blurb */
+    hide_object(screen, 0x0034F3F8u);   /* Colour_Calibration_Backing */
+    esi = keep_esi;
+    edi = keep_edi;
+    fprintf(stderr, "[options] Options > Video: Resolution Scale, Picture and Car Reflections added\n");
+}
+
 /* ---- frame and pad --------------------------------------------------------------------------------------------- */
 
 /* cdecl, no arguments: one rendered frame. */
@@ -787,6 +1243,8 @@ void sub_000AEA90(void)
     watch_frame();
     detail_frame();
     picture_frame();
+    vrow_frame();
+    volume_frame();
     sub_000AEA90_gen();
 }
 
@@ -809,9 +1267,10 @@ void sub_001890C0(void)
 /* NFSU2_PAD_STEPS: the script replaces what the title reads, on its own thread. Then the settings menu's pause press. */
 void sub_00337EEC(void)
 {
-    uint32_t state = MEM32(esp + 8);
+    uint32_t handle = MEM32(esp + 4), state = MEM32(esp + 8);
     sub_00337EEC_gen();
     if (eax == 0) {
+        movie_pad_state(handle, state);
         nfsu2_steplock_pad_state(state);
         nfsu2_pause_pad_state(state);
     }

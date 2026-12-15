@@ -29,6 +29,8 @@ volatile int nfsu2_wide_view = -1;
 volatile int nfsu2_fps60_want = -1;
 static std::string g_picture;
 void nfsu2_picture_set(const char *screen) { g_picture = screen; }
+int nfsu2_picture_get(void);
+void nfsu2_picture_choose(int choice);
 }
 
 static bool filled(const char *s) { return s && *s; }
@@ -171,6 +173,12 @@ int main() {
   CHECK(std::string(getenv("NFSU2_SCREEN")) == "screen" && g_picture == "screen");
   row_choose(find("Picture"), 0);
   CHECK(std::string(getenv("NFSU2_SCREEN")) == "4:3" && g_picture == "4:3");
+  // the game's own Picture row (Options > Video) reads and sets this row: the menu shows its choice, the host reshapes
+  CHECK(nfsu2_picture_get() == 0);
+  nfsu2_picture_choose(1);
+  CHECK(row_value(find("Picture")) == 1 && nfsu2_picture_get() == 1);
+  CHECK(std::string(getenv("NFSU2_SCREEN")) == "fit" && g_picture == "fit");
+  nfsu2_picture_choose(0);
   const OverlayRow *kb = find("Keyboard as Controller");
   CHECK(std::string(kb->values[kb->def]) == "1");          // the default stays "Without a controller"
   row_choose(kb, 2);

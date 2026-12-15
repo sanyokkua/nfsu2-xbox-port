@@ -3,18 +3,20 @@
 //
 // nfsu2_options.cpp: NFS Underground 2's table for the settings overlay (overlay/overlay_options.h; spec:
 // porting-kit docs/settings-overlay.md, sections 7 and 8). Rows are the port's own: the Metal renderer's picture
-// options and picture effects, the game's Options > Camera rows (src/nfsu2_options_game.c), the host's sound
-// volume and the keyboard.
+// options and picture effects (their values in src/nfsu2_options_game.c; Resolution Scale, Picture and Car Reflections
+// are also rows of the game's own Options > Video, nfsu2_hooks.c), the host's sound volume and the keyboard.
 //
-// Not here, because they hook NFSU2's own code and have no NFSU1 version yet: 120 fps, Vibration and Motion Blur.
-// Detail Distance is NFSU1's own (nfsu2_hooks.c: sub_0004C0E0 and the car table).
+// Not here: 120 fps, Vibration and Motion Blur.
+// Detail Distance: nfsu2_hooks.c (sub_001C6900 and the car table).
 //
 // Live: every row. 60 fps changes between races (src/nfsu2_steplock.c), so a race never changes its step half way.
 //
 // No Frame Rate row: the races always run at the Xbox's 30 fps, the step lock (src/nfsu2_steplock.c); 60 fps
 // changes the game's physics, so it is the one Tweak.
 #include <cstdlib>
+#include <cstring>
 
+#include "core/overlay_core.h"
 #include "overlay.h"
 #include "overlay_options.h"
 
@@ -128,12 +130,12 @@ static const OverlayRow g_rows[] = {
   {OV_GRAPHICS, 0, "Resolution Scale",
    "Draws the game with more dots than the Xbox did.", "A sharper picture in races and menus. Movies stay as they were.",
    "Bigger scales need a faster Mac and more graphics memory (8x: about 1 GB). If the Mac cannot keep up, the whole game "
-   "runs slower; on an M1 Pro, 6x still holds 30 fps and 4x holds 60. Also in the game: Options > Camera.",
+   "runs slower; on an M1 Pro, 6x still holds 30 fps and 4x holds 60. Also in the game: Options > Video.",
    k_scale, COUNT(k_scale), 5, 0, 0, 0, 0, 0, get_scale, set_scale, 0, 0, 0},
   {OV_GRAPHICS, 0, "Picture",
    "Chooses the shape of the picture. 4:3 is the Xbox's own; 16:9 and Screen show more at the sides.",
    "Screen takes this display's shape: no bars on a 16:10 Mac. Nothing is ever cut off.",
-   "None. Wider than 16:9 stays 16:9.",
+   "None. Wider than 16:9 stays 16:9. Also in the game: Options > Video.",
    k_screen, COUNT(k_screen), 1, 0, 0, "NFSU2_SCREEN", k_screen_v, apply_picture, 0, 0, 0, 0, 0},
   {OV_GRAPHICS, 0, "Wide view",
    "Chooses how 16:9 and Screen widen the picture. Game's own is the Xbox's widescreen: the 4:3 width with less above "
@@ -172,7 +174,7 @@ static const OverlayRow g_rows[] = {
    k_off_on, COUNT(k_off_on), 1, 0, 0, 0, 0, 0, get_square, set_square, 0, 0, 0},
   {OV_GRAPHICS, 0, "Car Reflections",
    "Lets car paint and glass reflect the city around them.", "Shiny cars in races, the garage and the menus.",
-   "A little slower when on.",
+   "A little slower when on. Also in the game: Options > Video.",
    k_off_on, COUNT(k_off_on), 1, 0, 0, 0, 0, 0, get_refl, set_refl, 0, 0, 0},
   {OV_GRAPHICS, 0, "Detail Distance",
    "Keeps the detailed models of buildings, trees, signs and cars on screen farther away. The game swaps to simpler models, "
@@ -253,11 +255,24 @@ static const char *const g_about[] = {
   nullptr,
 };
 
-namespace ov {
-bool settings_save();   // overlay/core/overlay_core.h
+// The game's own Options > Video has a Picture row too (nfsu2_hooks.c). It reads and changes this table's row, so the
+// two always agree and settings.ini keeps the choice. Called on the game thread; row_choose takes the core's lock to save.
+static const OverlayRow *picture_row(void) {
+  for (const OverlayRow &r : g_rows)
+    if (r.key && !std::strcmp(r.key, "NFSU2_SCREEN")) return &r;
+  return nullptr;
 }
 
 extern "C" {
+int nfsu2_picture_get(void) {
+  const OverlayRow *r = picture_row();
+  return r ? ov::row_value(r) : 1;
+}
+
+void nfsu2_picture_choose(int choice) {
+  if (const OverlayRow *r = picture_row()) ov::row_choose(r, choice);
+}
+
 // The host's quit: settings.ini written once more (the overlay also writes it at each change).
 void nfsu2_settings_flush(void) { ov::settings_save(); }
 
