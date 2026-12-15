@@ -454,7 +454,7 @@ void nfsu2_steplock_after_step(void)
             s_steps, s_from == RET_MAIN_LOOP ? 'm' : s_from == RET_LOAD_TICKER ? 'l' : '?', G32(FLOW_STATE),
             s_race_step, s_dt_in, *(uint32_t *)&s_dt_used, G32(STEP_TICKS), G32(STEP_SECONDS), G32(GAME_CLOCK),
             G32(CLOCK_60HZ), G32(STEP_FLOOR), G32(RANDOM_STATE));
-    if (s_race_step >= 0 && (n = racers(cars, 16)) > 0) {
+    if ((s_race_step >= 0 || G32(FLOW_STATE) == 5) && (n = racers(cars, 16)) > 0) {
         fprintf(s_log, " cars=%d", n);
         for (i = 0; i < n; i++)
             fprintf(s_log, " c%d=%08x,%08x,%08x,%08x,%08x,%08x,%08x,%08x,%08x,%08x,%08x,%08x", i,
