@@ -201,7 +201,8 @@ static const OverlayRow g_rows[] = {
   {OV_TWEAKS, 0, "60 fps",
    "Runs races at 60 pictures a second instead of the Xbox's 30, with a shorter game step.",
    "Smoother motion in races. Menus run at 60 either way.",
-   "Experimental. Cars handle about 1 to 3 percent differently from the Xbox, so lap times can change. "
+   "Not the Xbox's own physics: the game takes twice as many shorter steps. Measured: the cars feel the same, but "
+   "accelerate about 2 to 3 percent more slowly, so lap times and races can come out a little different. "
    "Changes at once in the menus; during a race, from the next race, so a race never changes half way.",
    k_off_on, COUNT(k_off_on), 0, 0, 1, "NFSU2_FPS60", k_01, apply_fps60, 0, 0, 0, 0, 0},
 
