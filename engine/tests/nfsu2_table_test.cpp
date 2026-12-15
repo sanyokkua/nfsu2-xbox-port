@@ -25,6 +25,7 @@ void nv2a_mtl_post_reload(void) { g_reload++; }
 void xa2_set_master_volume(float) { g_volume_set++; }
 volatile int nv2a_mtl_fps_overlay, nv2a_mtl_fps_corner, nv2a_mtl_fps_size;
 volatile float nfsu2_detail_distance = -1.0f;
+volatile int nfsu2_wide_view = -1;
 volatile int nfsu2_fps60_want = -1;
 static std::string g_picture;
 void nfsu2_picture_set(const char *screen) { g_picture = screen; }
@@ -82,7 +83,7 @@ int main() {
       CHECK(r.get && r.set);
     }
   }
-  CHECK(n == 16);
+  CHECK(n == 17);
   CHECK(sections.count(OV_GRAPHICS) && sections.count(OV_SOUND) && sections.count(OV_CONTROLS) && !sections.count(OV_OTHER));   // Other: the core's own rows
   CHECK(sections.count(OV_TWEAKS));
 
@@ -136,6 +137,15 @@ int main() {
     CHECK(nfsu2_detail_distance == 8.0f);
     row_choose(dd, 2);
     CHECK(nfsu2_detail_distance == 4.0f);
+  }
+  {   // wide view: the game's own first, Hor+ by default, live
+    const OverlayRow *wv = find("Wide view");
+    CHECK(wv && !wv->restart && !wv->tweak && wv->n == 2 && std::string(wv->choices[0]) == "Game's own");
+    CHECK(std::string(wv->choices[1]) == "Hor+" && wv->def == 1 && std::string(wv->key) == "NFSU2_WIDE_VIEW");
+    row_choose(wv, 0);
+    CHECK(nfsu2_wide_view == 0 && std::string(getenv("NFSU2_WIDE_VIEW")) == "0");
+    row_choose(wv, 1);
+    CHECK(nfsu2_wide_view == 1);
   }
   row_choose(find("Show FPS"), 1);
   CHECK(nv2a_mtl_fps_overlay == 1);

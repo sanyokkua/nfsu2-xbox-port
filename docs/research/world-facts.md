@@ -159,7 +159,7 @@ title's frame:
 
 When the device was made 4:3 (`RECOMP_WIDESCREEN=0`) the hooks leave the title alone.
 
-**Hor+ (option, off):** `NFSU2_HORPLUS=1` scales the view camera's angle word (`[[view+0x40]+0xC4]`) by shape x 3/4
+**Hor+ (option, off):** `NFSU2_WIDE_VIEW=1` (then `NFSU2_HORPLUS=1`) scales the view camera's angle word (`[[view+0x40]+0xC4]`) by shape x 3/4
 for the duration of `sub_000A33F0`, so the vertical angle is the 4:3 one at every shape and the horizontal one grows.
 This conflicts with "16:9 like the game's own 16:9": the title's own 16:9 is Vert-. It also widens the car LOD focal
 length (`[view+0xC]`) in step with the wider angle. An experiment, not the default.
@@ -197,7 +197,7 @@ HUD (the title hides it in its pause menu, so it was checked driving, world-r3):
 - `Chyron_IG.fng` (the race-start banner) is not loaded later in the race and is not re-shifted then; it is built
   again with the current shape.
 
-Hor+ (`NFSU2_HORPLUS=1`, world-r7, same grid): m11 = `BFC95D4C` (the 4:3 one) at every shape; m00 = 0.915469 at
+Hor+ (`NFSU2_WIDE_VIEW=1` (then `NFSU2_HORPLUS=1`), world-r7, same grid): m11 = `BFC95D4C` (the 4:3 one) at every shape; m00 = 0.915469 at
 16:9 (ideal 1.220650 x 0.75 = 0.915488; the angle word is an integer), 1.051947 at 1.547, `3F9C3E41` at 4:3. Frames
 `shots/world-r7/00-horplus-169.png`, `01-horplus-screen1547.png`, `02-horplus-43.png`: the scene widens at the 4:3
 height, nothing squeezed. A first version scaled the angle itself (not its tangent) and gave m00 0.769 at 16:9, 16 %

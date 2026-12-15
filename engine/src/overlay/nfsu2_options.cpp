@@ -37,6 +37,7 @@ void nv2a_mtl_post_reload(void);
 void xa2_set_master_volume(float v);
 extern volatile int nv2a_mtl_fps_overlay, nv2a_mtl_fps_corner, nv2a_mtl_fps_size;
 extern volatile float nfsu2_detail_distance;   // nfsu2_hooks.c
+extern volatile int nfsu2_wide_view;           // nfsu2_hooks.c
 extern volatile int nfsu2_fps60_want;          // nfsu2_steplock.c
 void nfsu2_picture_set(const char *screen);    // apple/mac_main.c
 }
@@ -45,6 +46,7 @@ enum { OPT_REFLECTIONS, OPT_SCALE, OPT_FXAA, OPT_ANISO, OPT_SQUARE };
 
 static const char *const k_off_on[] = {"Off", "On"};
 static const char *const k_01[] = {"0", "1"};
+static const char *const k_wide_view[] = {"Game's own", "Hor+"};
 
 // ---- Graphics ----
 static const char *const k_display[] = {"Window", "Full Screen"};
@@ -63,6 +65,7 @@ static void apply_picture(int choice, int at_start) {   // at start the host has
 }
 
 
+static void apply_wide_view(int choice, int) { nfsu2_wide_view = choice; }
 static void apply_fps_counter(int choice, int) { nv2a_mtl_fps_overlay = choice; }
 static const char *const k_fps_corner[] = {"Top left", "Top right", "Bottom left", "Bottom right"};
 static const char *const k_fps_corner_v[] = {"top_left", "top_right", "bottom_left", "bottom_right"};
@@ -132,6 +135,12 @@ static const OverlayRow g_rows[] = {
    "Screen takes this display's shape: no bars on a 16:10 Mac. Nothing is ever cut off.",
    "None. Wider than 16:9 stays 16:9.",
    k_screen, COUNT(k_screen), 1, 0, 0, "NFSU2_SCREEN", k_screen_v, apply_picture, 0, 0, 0, 0, 0},
+  {OV_GRAPHICS, 0, "Wide view",
+   "Chooses how 16:9 and Screen widen the picture. Game's own is the Xbox's widescreen: the 4:3 width with less above "
+   "and below. Hor+ keeps the full 4:3 height and adds more at the sides.",
+   "Hor+ shows more of the street and keeps the car at its 4:3 size. Game's own shows the car bigger, exactly as the Xbox did.",
+   "None. It only matters at 16:9 and Screen; 4:3 is always the Xbox's own picture. The race itself does not change.",
+   k_wide_view, COUNT(k_wide_view), 1, 0, 0, "NFSU2_WIDE_VIEW", k_01, apply_wide_view, 0, 0, 0, 0, 0},
   {OV_GRAPHICS, 0, "Show FPS",
    "Shows two numbers in a corner: the top one is the frames shown each second, the bottom one is the slowest frame of that second, in milliseconds.",
    "Small numbers with a thin dark outline, no box. At the Xbox's 30 pictures a second the slowest frame is about 33 ms; 60 pictures a second is about 17 ms.",

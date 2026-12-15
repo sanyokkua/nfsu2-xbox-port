@@ -591,20 +591,23 @@ static void picture_frame(void)
     }
 }
 
-/* NFSU2_HORPLUS=1 (an experiment, off): instead of the title's own widescreen (Vert-: the 4:3 horizontal angle, less
- * vertical), the title's 4:3 vertical angle at every shape and a horizontal angle whose tangent grows by shape x 3/4.
+/* Wide view (overlay row "Wide view", NFSU2_WIDE_VIEW: 0 the title's own widescreen, 1 Hor+, the default).
+ * The title's own widescreen is Vert-: the 4:3 horizontal angle, less vertical. Hor+ keeps the title's 4:3 vertical
+ * angle at every shape and a horizontal angle whose tangent grows by shape x 3/4.
  * The projection builder reads the camera's angle word ([[view+0x40]+0xC4], 65536 a turn) twice: at 0x000A34EC for
  * the horizontal angle (word x 1.1 for player views x 0.5) and at 0x000A351B for the vertical one (word x ratio x 0.5).
  * The word is widened for the first read and put back before the second, where the ratio is the title's 4:3 one; the
- * focal length used for detail (sub_000A33A0 at 0x000A35A5) reads the original word. */
+ * focal length used for detail (sub_000A33A0 at 0x000A35A5) reads the original word. Read on every projection. */
+volatile int nfsu2_wide_view = 1;
+
 static int hor_plus(void)
 {
-    static int on = -1;
-    if (on < 0) {
-        const char *v = getenv("NFSU2_HORPLUS");
-        on = v && *v == '1';
-        if (on)
-            fprintf(stderr, "[picture] Hor+ (NFSU2_HORPLUS=1): the 4:3 vertical angle at every shape\n");
+    static int said = -1;
+    int on = nfsu2_wide_view != 0;
+    if (on != said) {
+        said = on;
+        fprintf(stderr, "[picture] wide view: %s\n", on ? "Hor+ (the 4:3 vertical angle at every shape)"
+                                                        : "the title's own (Vert-)");
     }
     return on;
 }
