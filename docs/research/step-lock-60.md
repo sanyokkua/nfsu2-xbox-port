@@ -10,7 +10,7 @@ One step, one world update, one render and one Present per iteration of the main
 halve. The title decides the step itself from `dt`: 1 vblank (1001/60000 s) is below nothing it clamps, but the step
 is then quantised by its own rounding.
 
-## 2. The 1-vblank step, replayed [sim] and run [log]
+## 2. The 1-vblank step, replayed [sim]
 
 | Mode | `dt` | ticks per step | sim time per wall second (60.00 / 59.94 Hz display) | game clock `[0x428A20]` per wall second |
 |---|---|---|---|---|
@@ -30,11 +30,31 @@ is then quantised by its own rounding.
 - The 60 Hz counter `[0x3A4C58]` (`sub_00184150`) adds at least 1 a step: at 60 steps a second it stays a 60 Hz
   counter (at 30 it adds 2 a step).
 
-- **Not measured.** The 60 mode is built (`NFSU2_STEP_LOCK=60`) but was not run: the measurement needs two runs on
-  the same race input that are deterministic within each mode, and the 30 lock is not deterministic yet
-  (`step-lock-30.md`, section 6). The numbers above are the title's arithmetic replayed. Still to measure, as NFSU1's
-  study did: the speed after 5 and 10 s of full throttle, distance covered and lap time with the same input, at 30
-  and at 60.
+## 2a. Measured: the 60 mode against the 30 lock [log]
+
+Runs `b1` (30) and `m1`/`m2` (60), the proof setup of `step-lock-30.md` section 5 (same seed, same race setup), the
+same input in sim time: the 30 script's race steps mapped to 60 steps (`r` stays `r` up to 180, the intro, then
+`180 + 2 (r - 180)`; lengths alike).
+
+- **60 is deterministic too:** `m1`/`m2` are identical over 15,149 steps (race steps 0-15,080), every car.
+- **Rates:** 60.00 steps a second, simulation 1.0000 x wall time (the 30 lock: 1.0039 x). So the game runs **0.39 %
+  slower** in wall time at 60 on this 60 Hz display, as replayed.
+- **Identical through the start:** the intro (race steps 0-179) steps alike in both modes (2 vblanks, 120/121 ticks),
+  and every car stays bit-identical up to race step 200 while the cars stand on the grid. From race step 201 the
+  racers and four of the traffic cars differ (sim 6.7 s, the parked cars settling), the other eight traffic cars from
+  race step 208-322 (sim up to 8.7 s in the 60 run).
+- **The launch** (all four racers, same full throttle): at 60 the cars move about 0.06 s earlier (the green light falls
+  in a different step) and are 1-2 km/h faster up to 12.5 s, then about 1 km/h slower. The one racer that hit nobody
+  in either run (`c3`, an AI car) reaches 100 km/h **2.6 % later** at 60 (8.341 s against 8.131 s after it starts),
+  60 km/h 5.9 % later, and drives its first lap in 144.76 s against 145.43 s (-0.46 %).
+- **The race then diverges completely:** at 60 the player and two AI cars collide about 14.5 s in, which they do not
+  at 30. The player's first lap takes 125.33 s at 60 against 110.66 s at 30, the other two AI cars +16.5 % and
+  +10.0 %. Positions are hundreds of metres apart after 60 s. These numbers measure the divergence, not a steady
+  physics bias.
+
+So 60 is a different game in the owner's sense: the same rules, but a different integration of the car physics
+(about 2-6 % in the measured acceleration), a 0.4 % slower simulation in wall time, and from the first contact a
+different race. It is a Tweak "changes game", off by default.
 
 ## 3. 120 fps (a half-vblank step)
 
@@ -51,5 +71,7 @@ is then quantised by its own rounding.
 ## 4. Recommendation
 
 - Default: the 30 lock (the Xbox's step sequence). 60 fps: a Tweak "60 fps (changes game)", using the 1-vblank step
-  (60 ticks, the intro at 2 vblanks). 120: not offered; it needs the floor overridden and leaves the 60 Hz counter at
-  twice its rate.
+  (60 ticks, the intro at 2 vblanks); measured above. 120: not offered; it needs the floor overridden and leaves the
+  60 Hz counter at twice its rate.
+- Not measured: a straight-line test free of traffic and AI contact (top speed, braking distance), other cars, the
+  manual gearbox. One track, one input script.
