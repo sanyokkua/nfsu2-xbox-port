@@ -82,6 +82,7 @@ static int get_aniso(void) { return nfsu2_option_get(OPT_ANISO); }
 static void set_aniso(int choice) { nfsu2_option_set(OPT_ANISO, choice); }
 static int get_square(void) { return nfsu2_option_get(OPT_SQUARE); }
 static void set_square(int choice) { nfsu2_option_set(OPT_SQUARE, choice); }
+static const char *const k_refl[] = {"Off", "On", "Every frame"};
 static int get_refl(void) { return nfsu2_option_get(OPT_REFLECTIONS); }
 static void set_refl(int choice) { nfsu2_option_set(OPT_REFLECTIONS, choice); }
 
@@ -174,9 +175,13 @@ static const OverlayRow g_rows[] = {
    "A little slower at big scales.",
    k_off_on, COUNT(k_off_on), 1, 0, 0, 0, 0, 0, get_square, set_square, 0, 0, 0},
   {OV_GRAPHICS, 0, "Car Reflections",
-   "Lets car paint and glass reflect the city around them.", "Shiny cars in races, the garage and the menus.",
-   "A little slower when on.",
-   k_off_on, COUNT(k_off_on), 1, 0, 0, 0, 0, 0, get_refl, set_refl, 0, 0, 0},
+   "Lets car paint and glass reflect the city around them. The reflection is drawn on the six sides of a box around the "
+   "car; On is the Xbox's own: it redraws some sides every frame and the others every other frame. Every frame redraws "
+   "all six each frame.",
+   "Shiny cars in races, the garage and the menus. Every frame: the reflection slides smoothly over the paint, with no "
+   "side a frame behind the others.",
+   "A little slower when on; Every frame draws about a third more reflection sides. The race itself does not change.",
+   k_refl, COUNT(k_refl), 1, 0, 0, 0, 0, 0, get_refl, set_refl, 0, 0, 0},
   {OV_GRAPHICS, 0, "Detail Distance",
    "Keeps the detailed models of buildings, trees, signs and cars on screen farther away. The game swaps to simpler models, "
    "or hides small things, when they look small on the Xbox's 640x480 screen.",

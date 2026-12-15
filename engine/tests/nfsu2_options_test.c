@@ -8,6 +8,9 @@ volatile int nv2a_vk_scale_pct, nv2a_vk_cube_maps, nv2a_vk_fxaa, nv2a_vk_aniso, 
 
 #include <unistd.h>
 
+static int s_every_frame = -1;           /* what the options last asked of the title's face schedule (nfsu2_hooks.c) */
+void nfsu2_refl_faces_every_frame(int on) { s_every_frame = on; }
+
 static int s_failed;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); s_failed = 1; } } while (0)
 
@@ -43,7 +46,23 @@ int main(void)
     nfsu2_option_set(0, 0);
     get_file(text, sizeof text);
     CHECK(!strcmp(text, "reflections=0\nfxaa=1\naniso=16\nsquare=1\n"));
-    CHECK(nv2a_vk_cube_maps == 0 && !nfsu2_reflections_on());
+    CHECK(nv2a_vk_cube_maps == 0 && !nfsu2_reflections_on() && s_every_frame == 0);
+
+    /* reflections: the third choice draws them (as On) and redraws every face each frame; Off and On restore the
+     * title's schedule; the file keeps the choice */
+    nfsu2_row_step(0, -1);
+    CHECK(nfsu2_option_get(0) == 2 && !strcmp(nfsu2_row_text(0), "Every frame"));
+    CHECK(nv2a_vk_cube_maps == 1 && nfsu2_reflections_on() && s_every_frame == 1);
+    get_file(text, sizeof text);
+    CHECK(!strncmp(text, "reflections=2\n", 14));
+    nfsu2_row_step(0, +1);
+    CHECK(nfsu2_option_get(0) == 0 && s_every_frame == 0);
+    put_file("reflections=2\n");
+    nfsu2_options_load();
+    CHECK(nfsu2_option_get(0) == 2 && s_every_frame == 1);
+    put_file("reflections=0\n");
+    nfsu2_options_load();
+    CHECK(nfsu2_option_get(0) == 0 && s_every_frame == 0);
 
     /* choosing the scale applies it and saves it */
     nfsu2_option_set(1, 2);

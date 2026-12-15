@@ -892,3 +892,30 @@ void sub_00189220(void)
     if (getenv("NFSU2_PROBE"))
         fprintf(stderr, "[probe] boot random state %08X\n", MEM32(0x0038E094u));
 }
+
+
+/* ==== Car reflections: the cube faces the title redraws each frame =============================================
+ * The title keeps a schedule of 4 rows of 6 flags (count at 0x39CE18, rows of 24 bytes from 0x39CE20, static data)
+ * and each rendered frame takes row (frame counter [0x3EA5E8] mod count): a face whose flag is set is redrawn this
+ * frame, the others keep an older picture. The disc's rows redraw faces 1-3 every frame and faces 0, 4 and 5 every
+ * other frame. "Every frame" (Settings > Car Reflections) sets every flag; the other choices put the disc's rows
+ * back. Called from the options (nfsu2_options_game.c), after the XBE is in memory; the game thread reads the rows
+ * once per frame, so a change shows from the next frame. */
+#define REFL_ROW_COUNT 0x0039CE18u
+#define REFL_ROWS      0x0039CE20u
+#define REFL_ROWS_MAX  16
+
+void nfsu2_refl_faces_every_frame(int on)
+{
+    static uint32_t disc[REFL_ROWS_MAX * 6];
+    static uint32_t rows = 0xFFFFFFFFu;
+    if (rows == 0xFFFFFFFFu) {                       /* first call: keep the disc's rows */
+        rows = MEM32(REFL_ROW_COUNT);
+        if (rows > REFL_ROWS_MAX)
+            rows = 0;
+        for (uint32_t i = 0; i < rows * 6; i++)
+            disc[i] = MEM32(REFL_ROWS + 4 * i);
+    }
+    for (uint32_t i = 0; i < rows * 6; i++)
+        MEM32(REFL_ROWS + 4 * i) = on ? 1u : disc[i];
+}

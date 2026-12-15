@@ -157,6 +157,16 @@ int main() {
     row_choose(mb, 1);
     CHECK(nv2a_mtl_no_speed_blur == 0 && std::string(getenv("NFSU2_MOTION_BLUR")) == "1");
   }
+  {   // car reflections: Off, the game's own (On, the default), every face every frame; the game's rows keep the value
+    const OverlayRow *cr = find("Car Reflections");
+    CHECK(cr && !cr->restart && !cr->tweak && cr->n == 3 && cr->def == 1);
+    CHECK(std::string(cr->choices[0]) == "Off" && std::string(cr->choices[1]) == "On" &&
+          std::string(cr->choices[2]) == "Every frame");
+    row_choose(cr, 2);
+    CHECK(g_opt[0] == 2);                                   // OPT_REFLECTIONS
+    row_choose(cr, 1);
+    CHECK(g_opt[0] == 1);
+  }
   row_choose(find("Show FPS"), 1);
   CHECK(nv2a_mtl_fps_overlay == 1);
   {   // the counter's corner and size: rising order, the old look (top left) first, Medium by default and Large = the old size
