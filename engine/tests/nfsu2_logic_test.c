@@ -252,8 +252,42 @@ static void test_pause(void)
     CHECK(nfsu2_pause_read(&s, 5, 0, 1, 0, &ev) == 0 && ev == NFSU2_PEV_NONE);
 }
 
+/* The CRT memmove replacement on fake guest memory (guest address 0 = mem[0]): every length 0..64, every source and
+ * destination in a 160-byte window, so forward, backward, overlapping and disjoint copies all occur. */
+static void test_memmove(void)
+{
+    enum { SIZE = 256, WINDOW = 160 };
+    uint8_t guest[SIZE], host[SIZE];
+    int bad = 0;
+
+    for (uint32_t len = 0; len <= 64; len++)
+        for (uint32_t src = 0; src + len <= WINDOW; src++)
+            for (uint32_t dst = 0; dst + len <= WINDOW; dst++) {
+                for (int i = 0; i < SIZE; i++)
+                    guest[i] = host[i] = (uint8_t)(i * 7 + 3);
+                memmove(host + dst, host + src, len);
+                if (nfsu2_guest_memmove(guest, dst, src, len) != dst || memcmp(guest, host, SIZE))
+                    bad++;
+            }
+    CHECK(bad == 0);
+}
+
+/* The stream read precheck: a 'STRM' stream with bytes pending and a buffer descriptor that is not a pointer yet. */
+static void test_stream(void)
+{
+    CHECK(nfsu2_stream_not_ready(0x4D525453, 0x800, 0) == 1);
+    CHECK(nfsu2_stream_not_ready(0x4D525453, 0x800, 0xFFFF) == 1);
+    CHECK(nfsu2_stream_not_ready(0x4D525453, 0x800, 0xAAAAAAAA) == 1);
+    CHECK(nfsu2_stream_not_ready(0x4D525453, 0x800, 0x10000) == 0);
+    CHECK(nfsu2_stream_not_ready(0x4D525453, 0x800, 0x80123450) == 0);
+    CHECK(nfsu2_stream_not_ready(0x4D525453, 0, 0) == 0);            /* nothing pending: the original answers */
+    CHECK(nfsu2_stream_not_ready(0x4D525454, 0x800, 0) == 0);        /* not a stream */
+}
+
 int main(void)
 {
+    test_memmove();
+    test_stream();
     test_saves();
     test_watchdog();
     test_hud();

@@ -47,6 +47,12 @@ unsigned long long nfsu2_steplock_steps(void);   /* game steps so far */
 void     nfsu2_steplock_probe(int kind, uint32_t ret, uint32_t ret2);  /* NFSU2_PROBE: 1 random draw, 2 clock read */
 
 /* ---- decisions without runtime or guest (nfsu2_logic.c) ---- */
+/* The CRT memmove (sub_002A7EE0, sub_002A9450) on guest memory whose address 0 is at `mem`: count bytes from src to
+ * dst, overlap allowed in both directions. Returns dst, as the CRT does. */
+uint32_t nfsu2_guest_memmove(uint8_t *mem, uint32_t dst, uint32_t src, uint32_t count);
+/* The stream read precheck (sub_00072F90): 1 when a stream (first word of its header = 'STRM') has bytes pending
+ * but its buffer descriptor is not a pointer yet (under 0x10000, or the allocator's fill 0xAAAAAAAA). */
+int   nfsu2_stream_not_ready(uint32_t magic, uint32_t pending, uint32_t descriptor);
 int   nfsu2_scan_saves(const char *title_dir, char *stem, size_t cap);
 float nfsu2_hud_shift(float centre, float aspect);
 /* Detail distance: the factor (1 = the original, 2, 4, 6, 8; anything else reads as 1) and the scaled on-screen size the

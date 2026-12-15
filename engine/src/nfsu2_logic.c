@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: MIT */
 /* Copyright (c) 2026 sanyokkua and contributors. MIT License (see LICENSES/MIT.txt).
  *
- * Decisions that need no runtime and no guest: the save scan, the timer watchdog's pass, the HUD edge rule, the
- * step lock's pacing. The
- * hooks and the host helpers call them; tests/nfsu2_logic_test.c calls them with fake memory. */
+ * Decisions that need no runtime and no guest: the CRT memmove, the stream precheck, the save scan, the timer
+ * watchdog's pass, the HUD edge rule, the step lock's pacing. The hooks and the host helpers call them;
+ * tests/nfsu2_logic_test.c calls them with fake memory. */
 #include "nfsu2_game.h"
 
 #include <dirent.h>
@@ -12,6 +12,21 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
+
+/* ---- CRT memmove and the stream precheck ------------------------------------------------------------------------ */
+
+/* Guest addresses are 32-bit, as XBOX_PTR takes them. */
+uint32_t nfsu2_guest_memmove(uint8_t *mem, uint32_t dst, uint32_t src, uint32_t count)
+{
+    if (count)
+        memmove(mem + dst, mem + src, count);
+    return dst;
+}
+
+int nfsu2_stream_not_ready(uint32_t magic, uint32_t pending, uint32_t descriptor)
+{
+    return magic == 0x4D525453u && pending && (descriptor < 0x10000u || descriptor == 0xAAAAAAAAu);
+}
 
 /* ---- save scan ------------------------------------------------------------------------------------------------ */
 
