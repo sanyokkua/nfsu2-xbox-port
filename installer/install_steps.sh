@@ -13,11 +13,12 @@
 #    app is built in PORT_WORK and swapped into PORT_APP as the very last action.
 set -u
 
-# Old settings.ini key (0.1.x) -> new key of the overlay menu ("old new" per entry; the values stay). Used by
-# migrate_settings in the finish step. The new names come from the overlay's options (engine/src/overlay).
+# Old settings.ini key (0.1.5) -> new key of the overlay menu ("old new" per entry; the values stay the same words and
+# numbers). Used by migrate_settings in the finish step. The new names are the "env" names in the overlay's table
+# (engine/src/overlay/nfsu2_options.cpp). 0.1.5 wrote these nine keys: fullscreen, fps, draw, gamma, effects, blur,
+# volume, keyboard, fps_counter.
 SETTINGS_MAP=(
   "fullscreen NFSU2_FULLSCREEN"
-  "screen NFSU2_SCREEN"
   "gamma NFSU2_GAMMA"
   "effects NFSU2_EFFECTS"
   "volume NFSU2_VOLUME"
@@ -25,10 +26,18 @@ SETTINGS_MAP=(
   "fps_counter NFSU2_FPS_COUNTER"
 )
 
-# Keys whose meaning went away; migrate_settings drops their lines. The frame rate (0.1.x "fps", later
-# NFSU2_FPS_CAP; its default was 60): the game now always runs at the Xbox's 30 fps (the step lock), and 60 fps is a
-# Tweak (NFSU2_FPS60) that changes the game, so an old 60 must not turn it on.
-SETTINGS_DROPPED=(fps NFSU2_FPS_CAP)
+# Keys whose setting is gone or is not the same any more; migrate_settings drops their lines (the old name and the
+# env name it had as a variable):
+#  - the frame rate (0.1.5 "fps", NFSU2_FPS_CAP; its default was 60): the game now runs at the Xbox's 30 fps (the step
+#    lock) and 60 fps is a Tweak (NFSU2_FPS60) that changes the game, so an old 60 must not turn it on;
+#  - draw distance (0.1.5 "draw", NFSU2_DRAW_DISTANCE): replaced by Detail Distance with other steps;
+#  - motion blur (0.1.5 "blur", NFSU2_BLUR_OFF): not in the menu for now.
+SETTINGS_DROPPED=(fps NFSU2_FPS_CAP draw NFSU2_DRAW_DISTANCE blur NFSU2_BLUR_OFF)
+
+# Lines of player/nfsu2x_options.txt (the game's own Options rows) that are dropped. The five rows reflections, scale,
+# fxaa, aniso and square keep their names and values. Controller vibration is not in this version (for now); the
+# per-channel volume lines (menu_music, game_music, speech, sfx, tires, engine) are not read any more and are left alone.
+OPTIONS_DROPPED=(vibration)
 
 APP_VERSION_FILE="VERSION"
 
@@ -119,8 +128,9 @@ step_app() {
     "$(cat "$PORT_KIT/$APP_VERSION_FILE")" || fail "The app could not be put together."
 }
 
-# The 0.1.x installers kept the game's saves in <data>/UDATA and <data>/TDATA; the game now reads and writes
-# <saves>/xboxrecomp/UDATA and TDATA. Copy, never move, and merge file by file: a file that is already in the new place
+# The 0.1.x installers kept the game's saves in <data>/UDATA and <data>/TDATA (the 0.1.x kernel had no rule for them);
+# the game now reads and writes <saves>/xboxrecomp/UDATA and TDATA (kernel_path.c). The kernel's own partitions
+# (<saves>/xboxrecomp/UserData, TitleData, Cache) were already in that place in 0.1.x, so nothing moves for them. Copy, never move, and merge file by file: a file that is already in the new place
 # is never replaced, so a save the player made there stays, and an interrupted copy is finished by the next run.
 # A copy that fails is only logged (this runs after the app swap, and the old files are still where they were).
 migrate_saves() {
@@ -151,6 +161,13 @@ dropped_key() {
   return 1
 }
 
+# What the log says besides "not a setting": the frame rate has a Tweak instead.
+dropped_note() {
+  case "$1" in
+    fps|NFSU2_FPS_CAP) echo "; the game runs at the Xbox's 30 fps and 60 fps is now a Tweak" ;;
+  esac
+}
+
 renamed_key() {
   local entry
   for entry in "${SETTINGS_MAP[@]}"; do
@@ -171,7 +188,7 @@ migrate_settings() {
     key="${line%%=*}"
     if [ "$key" != "$line" ] && dropped_key "$key"; then
       changed=1
-      echo "LOG Settings: dropped $key (the game runs at the Xbox's 30 fps; 60 fps is now a Tweak)."
+      echo "LOG Settings: dropped $key (it is not a setting of this version$(dropped_note "$key"))."
       continue
     fi
     if [ "$key" != "$line" ]; then
@@ -195,6 +212,32 @@ migrate_settings() {
   fi
 }
 
+# Removes the dropped lines from the game's options file. Safe to run any number of times; other lines are kept as
+# they are, and a file that holds none of them is not touched.
+migrate_options() {
+  local file="$1" line key k changed=0
+  [ -f "$file" ] || return 0
+  : >"$file.part" || return 0
+  while IFS= read -r line || [ -n "$line" ]; do
+    key="${line%%=*}"
+    if [ "$key" != "$line" ]; then
+      for k in "${OPTIONS_DROPPED[@]}"; do
+        if [ "$k" = "$key" ]; then
+          changed=1
+          echo "LOG Options: dropped $key (not in this version for now)."
+          continue 2
+        fi
+      done
+    fi
+    printf '%s\n' "$line" >>"$file.part" || { rm -f "$file.part"; echo "LOG Options: could not be written, left as they were."; return 0; }
+  done <"$file"
+  if [ "$changed" = 1 ]; then
+    mv "$file.part" "$file" || { rm -f "$file.part"; echo "LOG Options: could not be replaced, left as they were."; return 0; }
+  else
+    rm -f "$file.part"
+  fi
+}
+
 step_finish() {
   # the build work goes; the new app waits in PORT_WORK/app.new for the swap
   find "$PORT_WORK" -mindepth 1 -maxdepth 1 ! -name app.new -exec rm -rf {} +
@@ -203,6 +246,7 @@ step_finish() {
   # after the swap, so that nothing in them can cost the player the app
   migrate_saves
   migrate_settings "$(player_dir)/player/settings.ini"
+  migrate_options "$(player_dir)/player/nfsu2x_options.txt"
 }
 
 # The old app is moved aside inside PORT_WORK, the new one renamed into place, then the old one deleted. Anything that
