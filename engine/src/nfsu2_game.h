@@ -41,8 +41,12 @@ float    nfsu2_steplock_dt(float measured, uint32_t from); /* before the title's
 void     nfsu2_steplock_after_step(void);   /* after it: counters, step log */
 unsigned nfsu2_steplock_flip(unsigned field);   /* a Present's interval field -> the field to flip with */
 void     nfsu2_steplock_pad_state(uint32_t state);   /* NFSU2_PAD_STEPS: after XInputGetState, its XINPUT_STATE */
-uint32_t nfsu2_steplock_clock(uint32_t real, uint32_t from);   /* the step clock: a counter read's value */
-int      nfsu2_steplock_seed(uint32_t *seed);  /* NFSU2_SEED=<hex>: 1 and the seed when set */
+uint32_t nfsu2_steplock_clock(uint32_t real, uint32_t from, uint32_t obj);   /* the step clock: a counter read's value */
+int      nfsu2_steplock_seed(uint32_t *seed);
+int      nfsu2_steplock_draw_begin(uint32_t ret); /* a draw from the sound code: 1 = on its own state */
+void     nfsu2_steplock_draw_end(void);
+void     nfsu2_steplock_race_pick(void);   /* sub_0014AED0: a race's opponents and grid are picked */
+void     nfsu2_steplock_race_setup(void);  /* sub_001FA720: the race world is set up (the fixed point) */  /* NFSU2_SEED=<hex>: 1 and the seed when set */
 long     nfsu2_steplock_race_step(void);   /* steps since the race started; -1 outside a race */
 unsigned long long nfsu2_steplock_steps(void);   /* game steps so far */
 void     nfsu2_steplock_probe(int kind, uint32_t ret, uint32_t ret2);  /* NFSU2_PROBE: random draws, clock reads */

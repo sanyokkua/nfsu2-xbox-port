@@ -41,6 +41,8 @@ extern void sub_001890C0_gen(void);   /* game step from the frame time */
 extern void sub_00337EEC_gen(void);   /* XInputGetState(handle, state), stdcall */
 extern void sub_00189220_gen(void);   /* seed the random state at boot */
 extern void sub_0004ADA0_gen(void);   /* the title's CPU counter read */
+extern void sub_001FA720_gen(void);   /* the race world setup (load stage 6) */
+extern void sub_0014AED0_gen(void);   /* a race's opponents and grid picked (the race starts) */
 extern void sub_0004D8A0_gen(void);   /* ms since a counter stamp */
 extern void sub_0004F0F0_gen(void);   /* profiling: a timed call */
 extern void sub_002B1EA0_gen(void);   /* GetTickCount */
@@ -393,7 +395,22 @@ void sub_0004ADA0(void)
     uint32_t from = MEM32(esp);
     nfsu2_steplock_probe(2, from, caller_ret());
     sub_0004ADA0_gen();
-    eax = nfsu2_steplock_clock(eax, from);
+    eax = nfsu2_steplock_clock(eax, from, esi);
+}
+
+/* A race starts: its opponents and grid are picked with the game's random numbers (sub_0010F660, called from the
+ * race-mode starters sub_0014B1F0 ... sub_0014BF50). NFSU2_SEED seeds here. */
+void sub_0014AED0(void)
+{
+    nfsu2_steplock_race_pick();
+    sub_0014AED0_gen();
+}
+
+/* The race world setup (thiscall, from the load's stage 6 in sub_0018B840): the step lock's fixed point. */
+void sub_001FA720(void)
+{
+    nfsu2_steplock_race_setup();
+    sub_001FA720_gen();
 }
 
 void sub_0004D8A0(void) { nfsu2_steplock_probe(4, MEM32(esp), caller_ret()); sub_0004D8A0_gen(); }
@@ -402,8 +419,23 @@ void sub_002B1EA0(void) { nfsu2_steplock_probe(6, MEM32(esp), caller_ret()); sub
 void sub_001842F0(void) { nfsu2_steplock_probe(7, MEM32(esp), caller_ret()); sub_001842F0_gen(); }
 
 /* NFSU2_PROBE: who draws random numbers in a race, and from which state ([0x38E094], or a state of its own). */
-void sub_0004B150(void) { nfsu2_steplock_probe(1, MEM32(esp), caller_ret()); sub_0004B150_gen(); }
-void sub_0004B190(void) { nfsu2_steplock_probe(1, MEM32(esp), caller_ret()); sub_0004B190_gen(); }
+void sub_0004B150(void)
+{
+    uint32_t from = MEM32(esp);
+    int own = nfsu2_steplock_draw_begin(from);
+    nfsu2_steplock_probe(1, from, caller_ret());
+    sub_0004B150_gen();
+    if (own) nfsu2_steplock_draw_end();
+}
+
+void sub_0004B190(void)
+{
+    uint32_t from = MEM32(esp);
+    int own = nfsu2_steplock_draw_begin(from);
+    nfsu2_steplock_probe(1, from, caller_ret());
+    sub_0004B190_gen();
+    if (own) nfsu2_steplock_draw_end();
+}
 void sub_0004B0D0(void) { nfsu2_steplock_probe(3, MEM32(esp), MEM32(esp + 8)); sub_0004B0D0_gen(); }
 void sub_0004B100(void) { nfsu2_steplock_probe(3, MEM32(esp), MEM32(esp + 8)); sub_0004B100_gen(); }
 

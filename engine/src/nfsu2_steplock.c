@@ -67,6 +67,17 @@
 #define RET_LOAD_TICKER 0x0018A735u   /* ... by the loading ticker sub_0018A6A0 */
 
 static int  s_init, s_lock, s_mult = 1, s_forced;
+static uint32_t s_sound_state = 0x5EED5EEDu, s_saved_state;   /* the sound code's random state (below) */
+static uint32_t s_clock_reads;           /* this step's step-clock reads */
+static uint32_t s_clock_vblanks;         /* NTSC vblanks of main-loop steps since the race setup */
+#define SOUND_SLOTS 512
+static uint32_t s_sound_obj[SOUND_SLOTS], s_sound_last[SOUND_SLOTS];   /* sub_0006D910: object -> step clock */
+static void s_clock_vblanks_reset(void)
+{
+    s_clock_vblanks = 0;
+    s_clock_reads = 0;
+    memset(s_sound_obj, 0, sizeof s_sound_obj);
+}
 volatile int nfsu2_fps60_want = -1;   /* the settings menu: 0 = 30 fps, 1 = the 60 fps tweak; -1 = not set */
 static FILE *s_log;
 static Nfsu2Lock s_state;
@@ -150,21 +161,101 @@ static int step_vblanks(void)
     return s_title_xvb;
 }
 
-/* NFSU2_SEED: the random state the race starts from. The title seeds [0x38E094] once at boot from the CPU counter
- * (sub_00189220) and draws from it all through the front end, so a race inherits a state that depends on how long the
- * intros and menus took. Set when the flow first leaves the front end for a race load (4 or 5). */
-static void seed_race(uint32_t flow)
+/* ---- the race's fixed point ------------------------------------------------------------------------------------
+ * The race world is set up once per race, in the load's stage 6 (sub_0018B840 -> sub_001FA720, which places the cars
+ * and the traffic and draws their random numbers). Everything before it depends on the host: the boot seed and the
+ * front end's draws, the sound code's draws during the load, the game clock's value (the front end's length), and the
+ * number of load steps. From this point on the step clock serves the counter reads that feed the race, and with
+ * NFSU2_SEED (a proof tool) the race starts from a known state (the random state is also set when the race's
+ * opponents and grid are picked, sub_0014AED0, at the end of the front end):
+ *   - the random state [0x38E094] = the seed, the game clock [0x428A20] and the 60 Hz counter [0x3A4C58] = fixed
+ *     values, the step carry and the 60 Hz remainder = 0;
+ *   - the first main-loop step after the setup waits NFSU2_LOAD_WAIT ms (default 3000) so that the rest of the load
+ *     (stage 6 waits for streaming) finishes in the same number of steps on every run.
+ * Without NFSU2_SEED the title keeps its own values (on an Xbox they depend on the session as well). */
+#define FIXED_CLOCK  0x00100000u     /* 262 s in 1/4000 s */
+#define FIXED_C60    0x00004000u
+static int s_fixed;                   /* the race world is set up (until the flow leaves 5/6) */
+static long s_fixed_step = -1;        /* main-loop steps since the setup */
+static int s_proof = -1;              /* NFSU2_SEED set */
+static uint32_t s_seed;
+
+static int proof(void)
 {
-    static uint32_t last_flow;
-    static int have = -1;
-    static uint32_t seed;
-    if (have < 0)
-        have = nfsu2_steplock_seed(&seed);
-    if (have && (flow == 4 || flow == 5) && last_flow != 4 && last_flow != 5) {
-        G32(RANDOM_STATE) = seed;
-        fprintf(stderr, "[steplock] random state %08X at flow %u (NFSU2_SEED)\n", seed, flow);
+    if (s_proof < 0)
+        s_proof = nfsu2_steplock_seed(&s_seed);
+    return s_proof;
+}
+
+void nfsu2_steplock_race_pick(void)
+{
+    init();
+    if (proof()) {
+        fprintf(stderr, "[steplock] race start: random state %08X -> %08X (NFSU2_SEED)\n", G32(RANDOM_STATE), s_seed);
+        G32(RANDOM_STATE) = s_seed;
+        s_sound_state = s_seed ^ 0x5EED5EEDu;
     }
-    last_flow = flow;
+}
+
+void nfsu2_steplock_race_setup(void)
+{
+    init();
+    s_fixed = 1;
+    s_fixed_step = 0;
+    s_clock_vblanks_reset();
+    if (proof()) {
+        fprintf(stderr, "[steplock] race setup: random state %08X -> %08X, game clock %u -> %u, 60 Hz %u -> %u "
+                "(NFSU2_SEED)\n", G32(RANDOM_STATE), s_seed, G32(GAME_CLOCK), FIXED_CLOCK, G32(CLOCK_60HZ), FIXED_C60);
+        G32(RANDOM_STATE) = s_seed;
+        s_sound_state = s_seed ^ 0x5EED5EEDu;
+        G32(GAME_CLOCK) = FIXED_CLOCK;
+        G32(CLOCK_60HZ) = FIXED_C60;
+        G32(STEP_CARRY) = 0;
+        G32(STEP_ACC_60HZ) = 0;
+    } else {
+        fprintf(stderr, "[steplock] race setup at game clock %u\n", G32(GAME_CLOCK));
+    }
+}
+
+/* The sound code (0x66000-0x95FFF: the EA sound and music library and the game's sound objects) draws from the game's
+ * random state too: engine and effect variations, the music shuffle. Its draws follow the sound hardware and the music
+ * stream, which run on their own clocks (on an Xbox as well), so they shift the sequence the race's cars and traffic
+ * get by a host-dependent number of draws. NFSU2_SOUND_RNG=1 (on with NFSU2_SEED) gives them a state of their own;
+ * every other draw keeps [0x38E094]. Same generator, same distribution. */
+static int s_sound_rng = -1;
+
+int nfsu2_steplock_draw_begin(uint32_t ret)
+{
+    if (s_sound_rng < 0) {
+        const char *v = getenv("NFSU2_SOUND_RNG");
+        s_sound_rng = v ? atoi(v) != 0 : proof();
+        if (s_sound_rng)
+            fprintf(stderr, "[steplock] the sound code draws from a random state of its own (NFSU2_SOUND_RNG)\n");
+    }
+    if (!s_sound_rng || ret < 0x00066000u || ret >= 0x00096000u)
+        return 0;
+    s_saved_state = G32(RANDOM_STATE);
+    G32(RANDOM_STATE) = s_sound_state;
+    return 1;
+}
+
+void nfsu2_steplock_draw_end(void)
+{
+    s_sound_state = G32(RANDOM_STATE);
+    G32(RANDOM_STATE) = s_saved_state;
+}
+
+static void load_wait(void)
+{
+    static long ms = -1;
+    if (ms < 0) {
+        const char *v = getenv("NFSU2_LOAD_WAIT");
+        ms = v ? atol(v) : 3000;
+    }
+    if (ms > 0) {
+        fprintf(stderr, "[steplock] waiting %ld ms for the load to finish (NFSU2_SEED)\n", ms);
+        usleep((useconds_t)(ms * 1000));
+    }
 }
 
 /* Before the title's step: the frame time it is about to use. Returns what it should use instead. */
@@ -177,9 +268,14 @@ float nfsu2_steplock_dt(float measured, uint32_t from)
     s_dt_used = measured;
     s_from = from;
     flow = G32(FLOW_STATE);
-    seed_race(flow);
+    if (flow != 5 && flow != 6) {
+        s_fixed = 0;
+        s_fixed_step = -1;
+    }
     if (from != RET_MAIN_LOOP)
         return measured;
+    if (s_fixed && s_fixed_step == 0 && proof())
+        load_wait();
     if (!s_main_set) { s_main = pthread_self(); s_main_set = 1; }
     if (s_lock && !G32(STEP_PLAYBACK)) {
         /* The title carries the rounding remainder of every step into the next. Entering a race it holds whatever
@@ -261,39 +357,53 @@ unsigned nfsu2_steplock_flip(unsigned field)
 
 /* ---- the step clock ------------------------------------------------------------------------------------------- */
 
-static uint32_t s_clock_reads;           /* this step's step-clock reads */
-static uint32_t s_clock_vblanks;         /* NTSC vblanks of steps since the race's first such read */
 
-/* The reads of the title's counter (sub_0004ADA0, by return address) that feed race state and so follow the steps in
- * a race, on the step thread. Every other read keeps the real counter: profiling, dead reads, sound, streaming, the
+/* The reads of the title's counter (sub_0004ADA0, by return address) that feed race state follow the steps from the
+ * race setup on, on the step thread. Every other read keeps the real counter: profiling, dead reads, streaming, the
  * main loop's own frame time (the lock replaces it) and a time budget (sub_00035990) that would never run out on a
- * counter that moves one count per read. docs/research/step-lock-30.md, section 3. */
-static int clock_follows_steps(uint32_t from)
+ * counter that moves one count per read. docs/research/step-lock-30.md, section 3.
+ *   0x1BA1C7  sub_001BA170 (a collision support search): visit tag = rand(0xFFFF) + counter, low 16 bits. Gets a fixed
+ *             base + the steps' vblanks + the read's index in the step.
+ *   0x6D940   sub_0006D910 (a car's sound object): ms since its last update -> +0x17C, which drives timers that end in
+ *             draws on the game's random state (sub_0006B0A0). Gets the object's stamp (+0x180, the read at 0x6D958)
+ *             + the step clock's advance since the object's last update, so the difference is in step time. */
+static uint32_t per_vblank(void)
 {
-    /* sub_001BA170 (a collision support search): visit tag = rand(0xFFFF) + counter, low 16 bits */
-    return from == 0x001BA1C7u;
+    /* counts of sub_0004ADA0 per NTSC vblank: (1001/60 ms) / (ms per count x 2^shift) */
+    double ms = (double)GF(COUNTER_MS) * (double)(1u << (G32(COUNTER_SHIFT) & 31));
+    return ms > 0 ? (uint32_t)(1001.0 / 60.0 / ms + 0.5) : 0;
 }
 
-uint32_t nfsu2_steplock_clock(uint32_t real, uint32_t from)
+static uint32_t sound_since(uint32_t obj, uint32_t now)
 {
-    static uint32_t base, per_vblank;
-    static int in_race;
-    if (!s_vclock || G32(FLOW_STATE) != 6 || !s_main_set || !pthread_equal(pthread_self(), s_main) ||
-        !clock_follows_steps(from)) {
-        if (G32(FLOW_STATE) != 6)
-            in_race = 0;
+    uint32_t h = (obj >> 4) % SOUND_SLOTS, i, d;
+    for (i = 0; i < SOUND_SLOTS; i++, h = (h + 1) % SOUND_SLOTS)
+        if (s_sound_obj[h] == obj || s_sound_obj[h] == 0)
+            break;
+    if (i == SOUND_SLOTS)
+        return (uint32_t)step_vblanks() * per_vblank();
+    if (s_sound_obj[h] == 0) {
+        /* first update since the setup: one step */
+        s_sound_obj[h] = obj;
+        d = (uint32_t)step_vblanks() * per_vblank();
+    } else {
+        d = now - s_sound_last[h];
+    }
+    s_sound_last[h] = now;
+    return d;
+}
+
+uint32_t nfsu2_steplock_clock(uint32_t real, uint32_t from, uint32_t obj)
+{
+    uint32_t now;
+    if (!s_vclock || !s_fixed || !s_main_set || !pthread_equal(pthread_self(), s_main))
         return real;
-    }
-    if (!in_race) {
-        /* counts of sub_0004ADA0 per NTSC vblank: (1001/60 ms) / (ms per count x 2^shift). The base is fixed, not the
-         * real counter at the first read: the one reader uses the value itself (a tag), not a difference. */
-        double ms = (double)GF(COUNTER_MS) * (double)(1u << (G32(COUNTER_SHIFT) & 31));
-        in_race = 1;
-        base = 0x10000000u;
-        s_clock_vblanks = 0;
-        per_vblank = ms > 0 ? (uint32_t)(1001.0 / 60.0 / ms + 0.5) : 0;
-    }
-    return base + s_clock_vblanks * per_vblank + s_clock_reads++;
+    now = s_clock_vblanks * per_vblank();
+    if (from == 0x001BA1C7u)
+        return 0x10000000u + now + s_clock_reads++;
+    if (from == 0x0006D940u && obj >= 0x10000u)
+        return G32(obj + 0x180u) + sound_since(obj, now);
+    return real;
 }
 
 /* ---- proof tools ---------------------------------------------------------------------------------------------- */
@@ -348,7 +458,7 @@ int nfsu2_steplock_seed(uint32_t *seed)
 /* NFSU2_PROBE: kinds 1 random draw (global state), 3 random draw (own state; ret2 = the state's address), 2 counter
  * read (sub_0004ADA0), 4 ms since a stamp (sub_0004D8A0), 5 profiling ms (sub_0004F0F0), 6 GetTickCount, 7 seconds
  * since boot from the vblank count (sub_001842F0). */
-#define PROBE_MAX 512
+#define PROBE_MAX 2048
 #define DRAW_MAX 64
 static uint32_t s_draw[DRAW_MAX];   /* this step's random draws (caller; top bit: another thread) */
 static int s_ndraw;
@@ -360,8 +470,9 @@ void nfsu2_steplock_probe(int kind, uint32_t ret, uint32_t ret2)
     static int n, on = -1;
     static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
     int i, main;
-    if (on < 0) { const char *v = getenv("NFSU2_PROBE"); on = v && *v == '1'; }
-    if (!on || !s_main_set || (s_race_step < 0 && G32(FLOW_STATE) != 4 && G32(FLOW_STATE) != 5))
+    if (on < 0) { const char *v = getenv("NFSU2_PROBE"); on = v ? atoi(v) : 0; }
+    /* 1: in a race and its load (flows 4-6); 2: everywhere */
+    if (!on || !s_main_set || (on == 1 && s_race_step < 0 && G32(FLOW_STATE) != 4 && G32(FLOW_STATE) != 5))
         return;
     main = pthread_equal(pthread_self(), s_main);
     pthread_mutex_lock(&mu);
@@ -437,6 +548,8 @@ void nfsu2_steplock_after_step(void)
     if (s_from == RET_MAIN_LOOP) {
         s_clock_reads = 0;
         s_clock_vblanks += (uint32_t)step_vblanks();
+        if (s_fixed_step >= 0)
+            s_fixed_step++;
         if (G32(FLOW_STATE) == 6)
             s_race_step++;
         else
@@ -469,8 +582,9 @@ void nfsu2_steplock_after_step(void)
             fprintf(s_log, "%s%x", i ? "," : "", s_draw[i]);
         s_ndraw = 0;
     }
-    fprintf(s_log, " | vb=%lld tvb=%u wall=%.6f late=%u dropped=%lld\n", vblanks(), G32(TITLE_VBLANKS),
-            ts.tv_sec + ts.tv_nsec * 1e-9, s_state.late, s_state.dropped);
+    fprintf(s_log, " | vb=%lld tvb=%u wall=%.6f late=%u dropped=%lld load=%u fx=%ld\n", vblanks(),
+            G32(TITLE_VBLANKS), ts.tv_sec + ts.tv_nsec * 1e-9, s_state.late, s_state.dropped, G32(0x00428E30u),
+            s_fixed_step);
     if ((s_steps & 63) == 0)
         fflush(s_log);
 }
