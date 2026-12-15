@@ -30,9 +30,16 @@
 #include "kernel/xbox_memory_layout.h"
 
 /* ---- the lifted functions this file replaces or wraps --------------------------------------------------------- */
-/* None yet (migration step T2): the NFSU2 overrides are written from the fact sheets in step T5. */
+/* Replaced: sub_002A7EE0, sub_002A9450 (CRT memmove), sub_0033518D (AC'97 channel reset). Wrapped: */
 
+extern void sub_002E8F20_gen(void);   /* D3D wait for a fence */
+extern void sub_002F1D80_gen(void);   /* D3D vblank handler */
+extern void sub_002F22F0_gen(void);   /* D3D PGRAPH software-method handler */
+extern void sub_00072F90_gen(void);   /* stream: read what is buffered */
+extern void sub_0032EB65_gen(void);   /* DirectSound: post a command to the DSP */
 
+/* Lifted functions called from here (declared in recomp_funcs.h; named so that regen keeps their plain names):
+ *   sub_0032BFF0 / sub_0032C012 DirectSound lock / unlock     sub_00334F97 AC'97 channel re-arm */
 
 /* ---- runtime facilities with no public header ----------------------------------------------------------------- */
 
@@ -51,6 +58,15 @@ void nv2a_pb_flip_retired(unsigned n);
 void nv2a_pb_trap_lock(void);
 void nv2a_pb_trap_unlock(void);
 void nv2a_pb_trap_taken(void);
+
+/* ---- guest addresses ------------------------------------------------------------------------------------------ */
+
+#define D3D_DEVICE_PTR  0x002F7798u   /* the D3D device: +0x2C the fence sequence written, +0x30 the GPU semaphore */
+#define NV2A            0xFD000000u
+#define PGRAPH_NSOURCE  (NV2A + 0x400108u)
+#define PGRAPH_TRAP_ADR (NV2A + 0x400704u)
+#define AC97_NABM_TABLE 0x00335DE0u   /* a channel's NABM block offset, by its index ([channel]) */
+#define AC97_BASE       0xFEC00000u
 
 /* ---- ICALL diagnostics (the runtime calls these) ---------------------------------------------------------------- */
 
@@ -116,4 +132,188 @@ void recomp_unimpl(const char *text, uint32_t va)
     }
     if (trap)
         abort();
+}
+
+/* ---- CRT memmove ---------------------------------------------------------------------------------------------- */
+/* Two copies of the MSVC CRT memmove (memcpy shares the body). Their tail and backward paths jump through tables
+ * indexed by a register; lifted, a copy whose length is not a multiple of 4 and an overlapping backward copy lost
+ * their tail. cdecl (dst, src, count), returns dst; esi and edi are left as they were. */
+static void crt_memmove(void)
+{
+    eax = nfsu2_guest_memmove((uint8_t *)XBOX_PTR(0), MEM32(esp + 4), MEM32(esp + 8), MEM32(esp + 12));
+    esp += 4;
+}
+
+void sub_002A7EE0(void) { crt_memmove(); }
+void sub_002A9450(void) { crt_memmove(); }
+
+/* ---- D3D: GPU fence, and the interrupt handlers --------------------------------------------------------------- */
+
+/* stdcall (fence, flags). With the pushbuffer executor (RECOMP_PB_EXEC) the semaphore is handed over to it and the
+ * lifted wait runs; without one the GPU is taken to be caught up. */
+void sub_002E8F20(void)
+{
+    static int executor = -1;
+    static uint32_t handed;
+    uint32_t dev = MEM32(D3D_DEVICE_PTR), sem = dev ? MEM32(dev + 0x30) : 0;
+
+    if (executor < 0)
+        executor = getenv("RECOMP_PB_EXEC") != NULL;
+    if (executor) {
+        if (sem && sem != handed) {
+            handed = sem;
+            nv2a_pb_set_semaphore_target(sem);
+            fprintf(stderr, "[D3D] GPU semaphore at 0x%08X\n", sem);
+        }
+        sub_002E8F20_gen();
+        return;
+    }
+    if (sem)
+        MEM32(sem) = MEM32(dev + 0x2C);
+    eax = 0;
+    esp += 12;
+}
+
+/* On the Xbox the vblank and PGRAPH handlers never interleave: both run at DISPATCH_LEVEL. Here the timer thread
+ * and the game thread can both reach them. Raise the IRQL around them; the guest lock is released while raising,
+ * or it deadlocks against the timer thread. Both are thiscall on the D3D block, whose +0x1BC counts retired
+ * flips; it is read only after raising, or a retire by the other handler is counted twice and the executor's flip
+ * index stays one off. */
+typedef struct { int raised; KIRQL old; } IrqlRaise;
+
+static IrqlRaise irql_enter(void)
+{
+    IrqlRaise r = { 0, 0 };
+    if (xbox_CurrentIrql() < 2) {
+        int depth = xbox_gil_suspend();
+        r.old = xbox_KfRaiseIrql(2);
+        r.raised = 1;
+        xbox_gil_resume(depth);
+    }
+    return r;
+}
+
+static void irql_leave(IrqlRaise r)
+{
+    if (r.raised)
+        xbox_KfLowerIrql(r.old);
+}
+
+void sub_002F1D80(void)
+{
+    uint32_t blk = ecx, before;
+    IrqlRaise r = irql_enter();
+
+    before = MEM32(blk + 0x1BC);
+    xbox_Nv2aVblankTaken();
+    ecx = blk;
+    sub_002F1D80_gen();
+    nv2a_pb_flip_retired(MEM32(blk + 0x1BC) - before);
+    irql_leave(r);
+}
+
+/* The flip interval a Present asks for (a NOP software method, address low half 0x0100) is left as the title set
+ * it: 2 vblanks in a race, 1 in the menus. */
+void sub_002F22F0(void)
+{
+    uint32_t blk = ecx, before, source;
+    IrqlRaise r = irql_enter();
+
+    nv2a_pb_trap_lock();
+    before = MEM32(blk + 0x1BC);
+    source = MEM32(PGRAPH_NSOURCE);
+    ecx = blk;
+    sub_002F22F0_gen();
+    nv2a_pb_flip_retired(MEM32(blk + 0x1BC) - before);
+    if (source)
+        nv2a_pb_trap_taken();
+    nv2a_pb_trap_unlock();
+    irql_leave(r);
+}
+
+/* ---- streams -------------------------------------------------------------------------------------------------- */
+
+/* cdecl (stream). The original reads the pending count (+8) and the buffer descriptor (+0xC) before it takes the
+ * stream's lock, while the stream thread may be filling them in; with guest threads running in parallel it then
+ * reads through the allocator's fill 0xAAAAAAAA. Until the descriptor is a pointer, answer "no data" (0, which the
+ * caller retries) and let the other guest threads run. */
+void sub_00072F90(void)
+{
+    uint32_t stream = MEM32(esp + 4);
+
+    if (stream && nfsu2_stream_not_ready(MEM32(MEM32(stream)), MEM32(stream + 8), MEM32(stream + 0xC))) {
+        recomp_spin_yield();
+        eax = 0;
+        esp += 4;
+        return;
+    }
+    sub_00072F90_gen();
+}
+
+/* ---- DirectSound ---------------------------------------------------------------------------------------------- */
+
+/* thiscall. The lifted body posts a command at scratch+0x810 and waits for the DSP to clear it; there is no DSP,
+ * so register that word with the runtime, which completes it. scratch = [[[ecx+8]+0x10]]. */
+void sub_0032EB65(void)
+{
+    uint32_t obj = ecx, scratch = 0, p = obj ? MEM32(obj + 8) : 0;
+
+    if (p && (p = MEM32(p + 0x10)))
+        scratch = MEM32(p);
+    if (scratch)
+        xbox_ApuDspAckWord(scratch + 0x810);
+    ecx = obj;
+    sub_0032EB65_gen();
+}
+
+/* AC'97 channel reset, thiscall, no arguments. The original sets the reset bit (RR, bit 1) in the channel's NABM
+ * control byte and then spins on a copy of it the compiler loaded once; here the reset completes at once. The rest
+ * is the original's sequence (0x0033518D..0x003351FE), lock calls and register effects included. */
+void sub_0033518D(void)
+{
+    uint32_t channel = ecx, frame, nabm;
+
+    PUSH32(esp, g_ebp);
+    frame = esp;
+    g_ebp = g_seh_ebp = frame;
+    PUSH32(esp, ecx);
+    PUSH32(esp, ecx);
+    MEM32(frame - 4) = 0;
+    PUSH32(esp, esi);
+    esi = channel;
+
+    ecx = frame - 8;
+    PUSH32(esp, 0x003351A1u);
+    sub_0032BFF0();
+
+    nabm = MEM32(AC97_NABM_TABLE + 4 * MEM32(channel));
+    MMIO_WR8(nabm + AC97_BASE + 0x10Bu, 2);
+    MMIO_WR8(nabm + AC97_BASE + 0x10Bu, MMIO_RD8(nabm + AC97_BASE + 0x10Bu) & ~2u);
+    eax = nabm;
+    ecx = MEM32(channel + 0x1C);
+    MMIO_WR32(nabm + AC97_BASE + 0x100u, ecx);
+    if (MEM32(channel) == 1) {
+        eax = MEM32(channel + 0x28);
+        MMIO_WR32(AC97_BASE + 0x17Cu, eax);
+    }
+
+    PUSH32(esp, 1);
+    PUSH32(esp, 1);
+    PUSH32(esp, MEM8(channel + 0x24));
+    PUSH32(esp, MEM8(channel + 0x25));
+    eax = MEM8(channel + 0x25);
+    ecx = channel;
+    g_ebp = g_seh_ebp = frame;
+    PUSH32(esp, 0x003351F4u);
+    sub_00334F97();
+
+    ecx = frame - 8;
+    g_ebp = g_seh_ebp = frame;
+    PUSH32(esp, 0x003351FCu);
+    sub_0032C012();
+
+    POP32(esp, esi);
+    esp = frame;
+    POP32(esp, g_ebp);
+    esp += 4;
 }
