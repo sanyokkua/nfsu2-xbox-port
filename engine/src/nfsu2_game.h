@@ -6,7 +6,7 @@
  *   nfsu2_hooks.c         overrides of lifted functions (the one file regen.sh scans)
  *   nfsu2_options_game.c  Options > Camera rows, nfsu2x_options.txt, the overlay's get/set
  *   nfsu2_host.c          host-thread helpers: save search, timer watchdog, R3
- *   nfsu2_steplock.c      the opt-in step lock and its proof tools (step log, pad by race step) */
+ *   nfsu2_steplock.c      the Xbox step lock and its proof tools (step log, pad by race step, seed, probes) */
 #ifndef NFSU2_GAME_H
 #define NFSU2_GAME_H
 
@@ -36,17 +36,22 @@ void nfsu2_dev_overlay(char what);       /* NFSU2_WATCH (dev): 's' overlay shot,
 void nfsu2_dev_key(const char *name);    /* NFSU2_WATCH (dev): press and let go a key, as the overlay sees it */
 
 /* ---- step lock (nfsu2_steplock.c) ---- */
-int      nfsu2_steplock_on(void);           /* NFSU2_STEP_LOCK=30 */
+int      nfsu2_steplock_on(void);           /* 30 (default), 60 (NFSU2_FPS60=1), 0 (NFSU2_STEP_LOCK=0) */
 void     nfsu2_steplock_vblank(void);       /* from the vblank handler */
-float    nfsu2_steplock_dt(float measured); /* before the title's step: the frame time to use */
+float    nfsu2_steplock_dt(float measured, uint32_t from); /* before the title's step (from = its return address):
+                                                                the frame time to use */
 void     nfsu2_steplock_after_step(void);   /* after it: counters, step log */
 unsigned nfsu2_steplock_flip(unsigned field);   /* a Present's interval field -> the field to flip with */
 void     nfsu2_steplock_pad_state(uint32_t state);   /* NFSU2_PAD_STEPS: after XInputGetState, its XINPUT_STATE */
-uint32_t nfsu2_steplock_clock(uint32_t real, uint32_t from);   /* the step clock: a counter read's value */
-int      nfsu2_steplock_seed(uint32_t *seed);  /* NFSU2_SEED=<hex>: 1 and the seed when set */  /* NFSU2_STEP_CLOCK: the title's counter read */
+uint32_t nfsu2_steplock_clock(uint32_t real, uint32_t from, uint32_t obj);   /* the step clock: a counter read's value */
+int      nfsu2_steplock_seed(uint32_t *seed);
+int      nfsu2_steplock_draw_begin(uint32_t ret); /* a draw from the sound code: 1 = on its own state */
+void     nfsu2_steplock_draw_end(void);
+void     nfsu2_steplock_race_pick(void);   /* sub_0014AED0: a race's opponents and grid are picked */
+void     nfsu2_steplock_race_setup(void);  /* sub_001FA720: the race world is set up (the fixed point) */  /* NFSU2_SEED=<hex>: 1 and the seed when set */
 long     nfsu2_steplock_race_step(void);   /* steps since the race started; -1 outside a race */
 unsigned long long nfsu2_steplock_steps(void);   /* game steps so far */
-void     nfsu2_steplock_probe(int kind, uint32_t ret, uint32_t ret2);  /* NFSU2_PROBE: 1 random draw, 2 clock read */
+void     nfsu2_steplock_probe(int kind, uint32_t ret, uint32_t ret2);  /* NFSU2_PROBE: random draws, clock reads */
 
 /* ---- decisions without runtime or guest (nfsu2_logic.c) ---- */
 /* The CRT memmove (sub_002A7EE0, sub_002A9450) on guest memory whose address 0 is at `mem`: count bytes from src to
@@ -65,7 +70,7 @@ uint16_t nfsu2_hor_plus_word(uint16_t word, double mult, double aspect); /* Hor+
 float nfsu2_detail_factor(const char *value);
 int nfsu2_detail_size(int size, float factor);
 
-/* Step lock (NFSU2_STEP_LOCK=30): every game step is the Xbox's frame time, and pictures are paced so that game time
+/* Step lock: every game step is the Xbox's frame time, and pictures are paced so that game time
  * keeps up with the display's vblanks. Counts are host vblanks. */
 typedef struct {
     long long due;          /* vblank at which the newest step's picture is due; -1 before the first step */
