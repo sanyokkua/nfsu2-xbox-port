@@ -313,6 +313,65 @@ static void test_stream(void)
     CHECK(nfsu2_stream_not_ready(0x4D525454, 0x800, 0) == 0);        /* not a stream */
 }
 
+/* Hold A to skip a movie: 1.5 s held (analog level 0x40 or more) while a movie plays, once per movie. */
+static void test_skip(void)
+{
+    Nfsu2Skip s;
+    float p = -1.0f;
+    memset(&s, 0, sizeof s);                                        /* zeroed = armed */
+    CHECK(nfsu2_skip_tick(&s, 0, 255, 0.0, &p) == 0 && p == 0.0f);  /* no movie */
+    CHECK(nfsu2_skip_tick(&s, 1, 0x3F, 1.0, &p) == 0 && p == 0.0f); /* under the held level */
+    CHECK(nfsu2_skip_tick(&s, 1, 0x40, 2.0, &p) == 0 && p == 0.0f); /* the hold starts */
+    CHECK(nfsu2_skip_tick(&s, 1, 255, 2.75, &p) == 0 && fabsf(p - 0.5f) < 1e-6f);
+    CHECK(nfsu2_skip_tick(&s, 1, 0, 3.0, &p) == 0 && p == 0.0f);    /* let go: from the start again */
+    CHECK(nfsu2_skip_tick(&s, 1, 255, 3.1, &p) == 0 && p == 0.0f);
+    CHECK(nfsu2_skip_tick(&s, 1, 255, 4.5, &p) == 0 && p < 1.0f);
+    CHECK(nfsu2_skip_tick(&s, 1, 255, 4.6, &p) == 1 && p == 1.0f);  /* 1.5 s: skip, once */
+    CHECK(nfsu2_skip_tick(&s, 1, 255, 9.0, &p) == 0 && p == 0.0f);
+    nfsu2_skip_arm(&s);                                             /* the next movie */
+    CHECK(nfsu2_skip_tick(&s, 1, 255, 9.1, &p) == 0 && p == 0.0f);  /* a hold carried over counts from here */
+    CHECK(nfsu2_skip_tick(&s, 0, 255, 10.0, &p) == 0 && p == 0.0f); /* the movie ended on its own */
+    CHECK(nfsu2_skip_tick(&s, 1, 255, 10.1, &p) == 0 && p == 0.0f);
+    CHECK(nfsu2_skip_tick(&s, 1, 255, 11.6, &p) == 1);
+}
+
+/* A row of the game's own menus: left and right step through the choices and wrap; other messages change nothing. */
+static void test_menu_step(void)
+{
+    CHECK(nfsu2_menu_step(0xB5971BF1u, 0, 3) == 1);
+    CHECK(nfsu2_menu_step(0xB5971BF1u, 2, 3) == 0);
+    CHECK(nfsu2_menu_step(0x9120409Eu, 0, 3) == 2);
+    CHECK(nfsu2_menu_step(0x9120409Eu, 2, 3) == 1);
+    CHECK(nfsu2_menu_step(0x12345678u, 1, 3) == 1);
+    CHECK(nfsu2_menu_step(0xB5971BF1u, 7, 3) == 1);                 /* out of range: counts from the first */
+    CHECK(nfsu2_menu_step(0xB5971BF1u, 0, 0) == 0);
+}
+
+/* The language table after the title's load: (hash, string address) pairs; ours get new addresses. */
+static void test_text_repoint(void)
+{
+    uint32_t pairs[] = { 0x10, 0x1000, 0x20, 0x2000, 0x30, 0x3000, 0x40, 0x4000 };
+    const uint32_t hash[] = { 0x40, 0x10, 0x99 }, addr[] = { 0xA4, 0xA1, 0xA9 };
+    CHECK(nfsu2_text_repoint(pairs, 4, hash, addr, 3) == 2);        /* 0x99 is not in the table */
+    CHECK(pairs[1] == 0xA1 && pairs[3] == 0x2000 && pairs[5] == 0x3000 && pairs[7] == 0xA4);
+    CHECK(pairs[0] == 0x10 && pairs[6] == 0x40);                    /* hashes stay */
+    CHECK(nfsu2_text_repoint(pairs, 0, hash, addr, 3) == 0);
+}
+
+/* The six volume levels: saved ones (bit i of `have`) go into the game's block, clamped to 0..1. */
+static void test_volumes(void)
+{
+    float block[6] = { 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f };
+    const float saved[6] = { 0.2f, 1.5f, -1.0f, NAN, 0.5f, 0.9f };
+    CHECK(nfsu2_volumes_restore(block, saved, 0x3Fu) == 0x27u);     /* 0.5 is no change, NaN is not restored */
+    CHECK(block[0] == 0.2f && block[1] == 1.0f && block[2] == 0.0f && block[3] == 0.5f && block[5] == 0.9f);
+    block[5] = 0.5f;
+    CHECK(nfsu2_volumes_restore(block, saved, 0x01u) == 0);         /* only the known one; already in */
+    CHECK(block[5] == 0.5f);
+    CHECK(nfsu2_volumes_differ(block, saved, 0x3Fu) == 0x2Eu);      /* 1.5 vs 1.0 counts as different */
+    CHECK(nfsu2_volumes_differ(block, saved, 0x00u) == 0x3Fu);      /* nothing saved: all to save */
+}
+
 int main(void)
 {
     test_memmove();
@@ -324,6 +383,10 @@ int main(void)
     test_wide();
     test_step_lock();
     test_pause();
+    test_skip();
+    test_menu_step();
+    test_text_repoint();
+    test_volumes();
     puts(s_failed ? "nfsu2_logic_test: FAILED" : "nfsu2_logic_test: ok");
     return s_failed;
 }
