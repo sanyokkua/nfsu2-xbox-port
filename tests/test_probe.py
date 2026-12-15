@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -17,11 +18,13 @@ PROBE = os.path.join(ROOT, "installer", "probe.py")
 sys.path.insert(0, HERE)
 import xdvdfs_build as B  # noqa: E402
 
-FOLDERS = ["CARS", "FRONTEND", "GLOBAL", "LANGUAGES", "MEMCARD", "MOVIES", "SOUND", "TRACKS"]
+FOLDERS = ["B3", "NFSUNDER"]
+NFSU2_ID = 0x4541005A
+NFSU1_ID = 0x45410047
 KEYS = ["default.xbe"] + FOLDERS
 
 
-def fake_xbe(title_id=0x45410047, sections=3):
+def fake_xbe(title_id=NFSU2_ID, sections=3):
     """A header-only XBE: enough for xbe_check to read the title ID and the section count (no game data)."""
     base, cert, at = 0x10000, 0x10000 + 0x200, 0x10000 + 0x300
     b = bytearray(0x400)
@@ -41,7 +44,7 @@ def disc_tree(xbe, folders=FOLDERS):
 
 
 def load_probe():
-    spec = importlib.util.spec_from_file_location("nfsu_probe", PROBE)
+    spec = importlib.util.spec_from_file_location("nfsu2_probe", PROBE)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -92,9 +95,16 @@ class ImageTests(Base):
     def test_wrong_game(self):
         r = self.run_probe(self.make_image(disc_tree(fake_xbe(title_id=0x4D530001))))
         self.assertEqual((r["verdict"], r["kind"]), ("wrong_game", "image"))
-        self.assertEqual(r["game"], "Need for Speed: Underground")
+        self.assertEqual(r["game"], "Need for Speed: Underground 2")
         self.assertEqual(r["platform"], "Xbox")
         self.assertPlain(r)
+
+    def test_the_first_underground_disc_is_the_wrong_game(self):
+        # same maker, same family of title ids: NFSU1's id (0x45410047) must not pass as NFSU2, whatever the sections
+        for sections in (14, 10):
+            r = self.run_probe(self.make_image(disc_tree(fake_xbe(title_id=NFSU1_ID, sections=sections))))
+            self.assertEqual(r["verdict"], "wrong_game", sections)
+            self.assertEqual(r["game"], "Need for Speed: Underground 2")
 
     def test_wrong_edition(self):
         r = self.run_probe(self.make_image(disc_tree(fake_xbe(sections=5))))
@@ -177,21 +187,21 @@ class ImageTests(Base):
 class OkMappingTests(Base):
     def test_ok_when_the_check_passes(self):
         probe = load_probe()
-        probe.xbe_check.check = lambda b: (0, "fine")
-        r = probe.probe(self.make_image(disc_tree(fake_xbe())))
-        self.assertEqual(r["verdict"], "ok")
-        self.assertEqual((r["region"], r["edition"]), ("USA (NTSC-U)", "title 45410047"))
-        self.assertEqual(r["message"], "")
-        r = probe.probe(self.make_folder(fake_xbe()))
-        self.assertEqual((r["verdict"], r["kind"]), ("ok", "folder"))
+        with unittest.mock.patch.object(probe.xbe_check, "check", lambda b: (0, "fine")):
+            r = probe.probe(self.make_image(disc_tree(fake_xbe())))
+            self.assertEqual(r["verdict"], "ok")
+            self.assertEqual((r["region"], r["edition"]), ("USA (NTSC-U)", "title 4541005a"))
+            self.assertEqual(r["message"], "")
+            r = probe.probe(self.make_folder(fake_xbe()))
+            self.assertEqual((r["verdict"], r["kind"]), ("ok", "folder"))
 
     def test_other_exception_is_unreadable(self):
         probe = load_probe()
 
         def boom(b):
             raise RuntimeError("x")
-        probe.xbe_check.check = boom
-        self.assertEqual(probe.probe(self.make_image(disc_tree(fake_xbe())))["verdict"], "unreadable")
+        with unittest.mock.patch.object(probe.xbe_check, "check", boom):
+            self.assertEqual(probe.probe(self.make_image(disc_tree(fake_xbe())))["verdict"], "unreadable")
 
     def test_import_from_kit_layout(self):
         kit = self.path("kit")
@@ -206,22 +216,97 @@ class OkMappingTests(Base):
         self.assertEqual(json.loads(p.stdout)["verdict"], "wrong_game", p.stderr)
 
 
+def synthetic_xbe(title_id=NFSU2_ID, names=("a", "b", "c"), sizes=(64, 32, 16)):
+    """An XBE whose section table and data are made up (no game bytes). (bytes, [(name, size, stored digest hex)])."""
+    base, cert, at = 0x10000, 0x10000 + 0x200, 0x10000 + 0x300
+    head = bytearray(0x400 + 56 * len(names))
+    head[0:4] = b"XBEH"
+    struct.pack_into("<I", head, 0x104, base)
+    struct.pack_into("<I", head, 0x118, cert)
+    struct.pack_into("<II", head, 0x11C, len(names), at)
+    struct.pack_into("<I", head, 0x200 + 8, title_id)
+    data, ref = b"", []
+    for i, (name, size) in enumerate(zip(names, sizes)):
+        raw = bytes((i * 37 + j) % 251 for j in range(size))
+        digest = hashlib.sha1(struct.pack("<I", size) + raw).digest()
+        o = 0x300 + i * 56
+        struct.pack_into("<II", head, o + 12, len(head) + len(data), size)
+        head[o + 36:o + 56] = digest
+        data += raw
+        ref.append((name, size, digest.hex()))
+    return bytes(head) + data, ref
+
+
+class XbeCheckTests(Base):
+    def check_with(self, xbe, ref):
+        probe = load_probe()
+        with unittest.mock.patch.object(probe.xbe_check, "REF", ref):
+            return probe.xbe_check.check(xbe)
+
+    def test_the_reference_is_nfsu2_usa(self):
+        probe = load_probe()
+        x = probe.xbe_check
+        self.assertEqual(x.TITLE_ID, NFSU2_ID)
+        self.assertEqual([n for n, _, _ in x.REF][:3], [".text", "D3D", "XGRPH"])
+        self.assertEqual(len(x.REF), 14)
+        self.assertEqual(x.REF[0][1], 2970052)
+        # a pin on the whole table, so that a changed digest or size is noticed (hash of the table, not game data)
+        table = "".join("%s %d %s\n" % r for r in x.REF)
+        self.assertEqual(hashlib.sha1(table.encode()).hexdigest(), "6f0a22389928dd9509f8aa70d9bfd28de61b9ea7")
+
+    def test_a_matching_executable_passes(self):
+        xbe, ref = synthetic_xbe()
+        self.assertEqual(self.check_with(xbe, ref)[0], 0)
+
+    def test_a_patched_first_section_still_passes(self):
+        xbe, ref = synthetic_xbe(names=(".text", "b", "c"))
+        patched = bytearray(xbe)
+        patched[-(64 + 32 + 16) + 5] ^= 0xFF          # a byte inside section ".text"'s data
+        code, msg = self.check_with(bytes(patched), ref)
+        self.assertEqual(code, 0)
+        self.assertIn("patched", msg)
+
+    def test_a_changed_other_section_is_another_edition(self):
+        xbe, ref = synthetic_xbe(names=(".text", "b", "c"))
+        patched = bytearray(xbe)
+        patched[-3] ^= 0xFF                          # the last byte: section "c"
+        self.assertEqual(self.check_with(bytes(patched), ref)[0], 5)
+
+    def test_another_digest_size_or_count_is_another_edition(self):
+        xbe, ref = synthetic_xbe()
+        self.assertEqual(self.check_with(xbe, [ref[0], ref[1], (ref[2][0], ref[2][1], "0" * 40)])[0], 5)
+        self.assertEqual(self.check_with(xbe, [ref[0], ref[1], (ref[2][0], ref[2][1] + 1, ref[2][2])])[0], 5)
+        self.assertEqual(self.check_with(xbe, ref[:2])[0], 5)
+
+    def test_the_first_underground_is_another_game(self):
+        xbe, ref = synthetic_xbe(title_id=NFSU1_ID)
+        self.assertEqual(self.check_with(xbe, ref)[0], 4)
+
+    @unittest.skipUnless(os.path.exists(os.path.join(ROOT, "game", "extracted", "default.xbe")),
+                         "the disc's files are not in game/extracted")
+    def test_the_real_usa_executable_passes(self):
+        probe = load_probe()
+        with open(os.path.join(ROOT, "game", "extracted", "default.xbe"), "rb") as f:
+            code, msg = probe.xbe_check.check(f.read())
+        self.assertEqual((code, msg), (0, "NFS Underground 2 USA (pristine .text)"))
+
+
 class FolderTests(Base):
     def test_complete_folder(self):
         r = self.run_probe(self.make_folder(fake_xbe(title_id=7)))
         self.assertEqual((r["verdict"], r["kind"]), ("wrong_game", "folder"))
         self.assertEqual(r["expected"], KEYS)
         self.assertEqual(r["missing"], [])
-        self.assertEqual(r["size_bytes"], len(fake_xbe()) + 8)
+        self.assertEqual(r["size_bytes"], len(fake_xbe()) + len(FOLDERS))
 
     def test_case_does_not_matter(self):
         root = self.make_folder(fake_xbe(title_id=7), folders=[f.lower() for f in FOLDERS])
         self.assertEqual(self.run_probe(root)["verdict"], "wrong_game")
 
     def test_missing_piece(self):
-        r = self.run_probe(self.make_folder(fake_xbe(), folders=FOLDERS[:-2]))
+        r = self.run_probe(self.make_folder(fake_xbe(), folders=FOLDERS[:-1]))
         self.assertEqual(r["verdict"], "incomplete")
-        self.assertEqual(r["missing"], ["SOUND", "TRACKS"])
+        self.assertEqual(r["missing"], ["NFSUNDER"])
         self.assertEqual(r["expected"], KEYS)
         self.assertPlain(r)
 
@@ -240,7 +325,7 @@ class FolderTests(Base):
 
     def test_symlink_anywhere(self):
         root = self.make_folder(fake_xbe(title_id=7))
-        os.symlink("/etc/hosts", os.path.join(root, "CARS", "link"))
+        os.symlink("/etc/hosts", os.path.join(root, "B3", "link"))
         r = self.run_probe(root)
         self.assertEqual(r["verdict"], "unreadable")
         self.assertIn("link", r["message"].lower())

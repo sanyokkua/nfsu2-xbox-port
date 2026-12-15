@@ -11,7 +11,11 @@ import tempfile
 import unittest
 
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "installer", "install_steps.sh")
-OLD_KEYS = ["fullscreen", "screen", "gamma", "effects", "volume", "keyboard", "fps_counter"]
+OLD_KEYS = ["fullscreen", "gamma", "effects", "volume", "keyboard", "fps_counter"]
+# every key NFSU2 0.1.5 wrote to player/settings.ini, in the order the old menu wrote them, with the new name or None
+OLD_015 = [("fullscreen", "NFSU2_FULLSCREEN"), ("fps", None), ("draw", None), ("gamma", "NFSU2_GAMMA"),
+           ("effects", "NFSU2_EFFECTS"), ("blur", None), ("volume", "NFSU2_VOLUME"),
+           ("keyboard", "NFSU2_KEYBOARD"), ("fps_counter", "NFSU2_FPS_COUNTER")]
 
 
 def bash(code, env):
@@ -86,13 +90,41 @@ class MigrateSettings(Base):
         self.assertEqual((rc, read(ini)), (0, "NFSU2_GAMMA=modern\n"))
         self.assertEqual(len([l for l in out if l.startswith("LOG Settings: dropped")]), 2)
 
-    def test_the_real_table_renames_all_seven_keys_and_keeps_values(self):
+    def test_draw_distance_and_motion_blur_are_dropped_by_both_names(self):
         ini = os.path.join(self.t, "settings.ini")
-        write(ini, "".join("%s=v_%s\n" % (k, k) for k in OLD_KEYS) + "blur=1\n")
+        write(ini, "draw=2\nNFSU2_DRAW_DISTANCE=2\nblur=on\nNFSU2_BLUR_OFF=0\nvolume=7\n")
+        rc, out = bash('migrate_settings "%s"' % ini, self.env)
+        self.assertEqual((rc, read(ini)), (0, "NFSU2_VOLUME=7\n"))
+        self.assertEqual(len([l for l in out if l.startswith("LOG Settings: dropped")]), 4)
+
+    def test_a_whole_0_1_5_settings_file(self):
+        """All nine keys of 0.1.5 with values as the old menu wrote them: six are renamed, three are gone."""
+        ini = os.path.join(self.t, "settings.ini")
+        values = {"fullscreen": "1", "fps": "60", "draw": "2", "gamma": "modern", "effects": "ssao", "blur": "on",
+                  "volume": "70", "keyboard": "2", "fps_counter": "1"}
+        write(ini, "".join("%s=%s\n" % (k, values[k]) for k, _ in OLD_015))
         rc, _ = bash('migrate_settings "%s"; migrate_settings "%s"' % (ini, ini), self.env)
-        want = ["NFSU2_FULLSCREEN", "NFSU2_SCREEN", "NFSU2_GAMMA", "NFSU2_EFFECTS", "NFSU2_VOLUME",
-                "NFSU2_KEYBOARD", "NFSU2_FPS_COUNTER"]
-        text = "".join("%s=v_%s\n" % (n, k) for n, k in zip(want, OLD_KEYS)) + "blur=1\n"
+        want = "".join("%s=%s\n" % (new, values[k]) for k, new in OLD_015 if new)
+        self.assertEqual((rc, read(ini)), (0, want))
+
+    def test_the_table_has_no_key_the_old_game_never_wrote(self):
+        _, lines = bash('for e in "${SETTINGS_MAP[@]}"; do echo "${e%% *}"; done', {})
+        self.assertEqual(set(lines), {k for k, new in OLD_015 if new})
+
+    def test_every_new_key_is_a_setting_of_the_overlay_table(self):
+        table = read(os.path.join(os.path.dirname(SCRIPT), "..", "engine", "src", "overlay", "nfsu2_options.cpp"))
+        _, lines = bash('for e in "${SETTINGS_MAP[@]}"; do echo "${e#* }"; done', {})
+        self.assertEqual(len(lines), 6)
+        for new in lines:
+            self.assertIn('"%s"' % new, table)
+
+    def test_the_real_table_renames_every_key_and_keeps_values(self):
+        ini = os.path.join(self.t, "settings.ini")
+        write(ini, "".join("%s=v_%s\n" % (k, k) for k in OLD_KEYS) + "other=1\n")
+        rc, _ = bash('migrate_settings "%s"; migrate_settings "%s"' % (ini, ini), self.env)
+        want = ["NFSU2_FULLSCREEN", "NFSU2_GAMMA", "NFSU2_EFFECTS", "NFSU2_VOLUME", "NFSU2_KEYBOARD",
+                "NFSU2_FPS_COUNTER"]
+        text = "".join("%s=v_%s\n" % (n, k) for n, k in zip(want, OLD_KEYS)) + "other=1\n"
         self.assertEqual((rc, read(ini)), (0, text))
 
     def test_no_file_is_not_an_error_and_is_not_created(self):
@@ -103,7 +135,7 @@ class MigrateSettings(Base):
 
 
 class MigrateSaves(Base):
-    SAVE = "UDATA/45410047/p1/p1.nfs"
+    SAVE = "UDATA/4541005A/p1/p1.nfs"
 
     def test_copies_old_saves_and_keeps_the_original(self):
         write(os.path.join(self.env["PORT_DATA"], self.SAVE), "save")
@@ -128,6 +160,51 @@ class MigrateSaves(Base):
         rc, _ = bash("migrate_saves", self.env)
         self.assertEqual(rc, 0)
         self.assertFalse(os.path.exists(self.env["PORT_SAVES"]))
+
+
+class MigrateOptions(Base):
+    def run_migration(self, text):
+        f = os.path.join(self.t, "player", "nfsu2x_options.txt")
+        write(f, text)
+        rc, out = bash('migrate_options "%s"; migrate_options "%s"' % (f, f), self.env)
+        self.assertEqual(rc, 0)
+        self.assertFalse(os.path.exists(f + ".part"))
+        return f, out
+
+    def test_the_five_rows_stay_as_they_are_and_vibration_goes(self):
+        f, out = self.run_migration("reflections=1\nvibration=70\nscale=250\nfxaa=0\naniso=8\nsquare=1\n")
+        self.assertEqual(read(f), "reflections=1\nscale=250\nfxaa=0\naniso=8\nsquare=1\n")
+        self.assertEqual(len([l for l in out if l.startswith("LOG Options: dropped vibration")]), 1)
+
+    def test_a_file_without_vibration_is_not_touched(self):
+        text = "reflections=1\nmenu_music=0.5\nengine=1.0\n"
+        f = os.path.join(self.t, "player", "nfsu2x_options.txt")
+        write(f, text)
+        before = os.stat(f).st_mtime_ns
+        rc, out = bash('migrate_options "%s"' % f, self.env)
+        self.assertEqual((rc, read(f), out), (0, text, []))
+        self.assertEqual(os.stat(f).st_mtime_ns, before)
+
+    def test_the_old_volume_lines_are_left_alone(self):
+        f, _ = self.run_migration("vibration=0\nmenu_music=0.8\ngame_music=0.8\nspeech=1\nsfx=1\ntires=1\nengine=1\n")
+        self.assertEqual(read(f), "menu_music=0.8\ngame_music=0.8\nspeech=1\nsfx=1\ntires=1\nengine=1\n")
+
+    def test_no_file_is_not_an_error_and_is_not_created(self):
+        f = os.path.join(self.t, "none.txt")
+        rc, _ = bash('migrate_options "%s"' % f, self.env)
+        self.assertEqual(rc, 0)
+        self.assertFalse(os.path.exists(f))
+
+    def test_finish_migrates_the_players_files_in_the_home_folder(self):
+        player = os.path.join(self.env["HOME"], "Library", "Application Support", "NFS Underground 2", "player")
+        write(os.path.join(player, "settings.ini"), "fps=60\ngamma=warm\n")
+        write(os.path.join(player, "nfsu2x_options.txt"), "vibration=50\nfxaa=1\n")
+        write(os.path.join(self.env["PORT_WORK"], "app.new", "new.txt"), "n")
+        os.makedirs(os.path.dirname(self.env["PORT_APP"]))
+        rc, out = bash("step_finish", self.env)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(read(os.path.join(player, "settings.ini")), "NFSU2_GAMMA=warm\n")
+        self.assertEqual(read(os.path.join(player, "nfsu2x_options.txt")), "fxaa=1\n")
 
 
 class SwapApp(Base):

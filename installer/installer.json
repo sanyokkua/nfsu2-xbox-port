@@ -19,6 +19,6 @@
     "saves": { "default": "~/Library/Application Support/{title}/saves", "changeable": true },
     "logs":  { "default": "~/Library/Application Support/{title}/logs", "changeable": true }
   },
-  "space_needed_mb": 2500,
+  "space_needed_mb": 3500,
   "legacy_install": { "marker": "~/Library/Application Support/{title}/game/default.xbe", "keep": ["UDATA", "TDATA"] }
 }

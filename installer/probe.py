@@ -22,13 +22,13 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..
 import xbe_check  # noqa: E402
 import xdvdfs  # noqa: E402
 
-GAME = "Need for Speed: Underground"
+GAME = "Need for Speed: Underground 2"
 PLATFORM = "Xbox"
 REGION = "USA (NTSC-U)"
-EDITION = "title 45410047"
+EDITION = "title 4541005a"
 MAIN_EXE = "default.xbe"
 # Key paths of a complete copy of the USA disc: default.xbe and the top-level folders (taken from the real disc).
-EXPECTED = [MAIN_EXE, "CARS", "FRONTEND", "GLOBAL", "LANGUAGES", "MEMCARD", "MOVIES", "SOUND", "TRACKS"]
+EXPECTED = [MAIN_EXE, "B3", "NFSUNDER"]
 MAX_XBE = 64 * 1024 * 1024  # the real default.xbe is about 3 MB
 
 NOT_IMAGE = ("This is not a disc image. Drop an Xbox disc image (.iso, .xiso, .bin/.cue) "
@@ -53,12 +53,12 @@ def judge_xbe(data, **base):
     if code == 0:
         return result("ok", region=REGION, edition=EDITION, **base)
     if code == 5:
-        return result("wrong_edition", message="This is Need for Speed: Underground, but not the USA edition. "
+        return result("wrong_edition", message="This is Need for Speed: Underground 2, but not the USA edition. "
                       "This port supports only the USA disc (%s)." % EDITION, **base)
     if code == 4:
-        return result("wrong_game", message="This is an Xbox game, but not Need for Speed: Underground (USA).", **base)
+        return result("wrong_game", message="This is an Xbox game, but not Need for Speed: Underground 2 (USA).", **base)
     return result("not_platform", message="default.xbe is not an Xbox program, so this is not an Xbox game disc. "
-                  "Expected the USA disc of Need for Speed: Underground.", **base)
+                  "Expected the USA disc of Need for Speed: Underground 2.", **base)
 
 
 def probe_image(path):
@@ -70,11 +70,11 @@ def probe_image(path):
             entry = files.get(MAIN_EXE)
             if entry is None:
                 return result("not_platform", kind=kind, size_bytes=size, message="This is an Xbox disc, but it has no "
-                              "default.xbe. Expected the USA disc of Need for Speed: Underground.")
+                              "default.xbe. Expected the USA disc of Need for Speed: Underground 2.")
             if entry.size > MAX_XBE:
                 return result("not_platform", kind=kind, size_bytes=size,
                               message="default.xbe is too large to be an Xbox program. "
-                                      "Expected the USA disc of Need for Speed: Underground.")
+                                      "Expected the USA disc of Need for Speed: Underground 2.")
             data = disc.read_file(MAIN_EXE)
     except xdvdfs.DiscError as e:
         if e.not_xdvdfs:
@@ -97,15 +97,15 @@ def probe_folder(path):
     missing = [k for k in EXPECTED if k.lower() not in top]
     base = dict(kind=kind, size_bytes=size, expected=EXPECTED, missing=missing)
     if len(missing) == len(EXPECTED):
-        return result("not_platform", message="This folder does not hold Need for Speed: Underground. "
+        return result("not_platform", message="This folder does not hold Need for Speed: Underground 2. "
                       "Expected default.xbe and the folders %s." % ", ".join(EXPECTED[1:]), **base)
     if missing:
-        return result("incomplete", message="This looks like Need for Speed: Underground, but %s %s missing."
+        return result("incomplete", message="This looks like Need for Speed: Underground 2, but %s %s missing."
                       % (", ".join(missing), "is" if len(missing) == 1 else "are"), **base)
     xbe = os.path.join(path, top[MAIN_EXE])
     if not os.path.isfile(xbe) or os.path.getsize(xbe) > MAX_XBE:
         return result("not_platform", message="default.xbe is not a usable Xbox program. "
-                      "Expected the USA disc of Need for Speed: Underground.", **base)
+                      "Expected the USA disc of Need for Speed: Underground 2.", **base)
     with open(xbe, "rb") as f:
         data = f.read()
     return judge_xbe(data, **base)
