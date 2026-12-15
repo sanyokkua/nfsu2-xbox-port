@@ -3,8 +3,7 @@ cmake_minimum_required(VERSION 3.20)
 # ============================================================================
 # Need for Speed: Underground 2 (Xbox, NTSC-U) - Static Recompilation
 #
-# Hosts: Windows (MSVC, D3D11), Linux (GCC, SDL2 + OpenGL) and Nintendo
-# Switch homebrew (devkitA64 + libnx, built with switch/build.sh).
+# Host: macOS (Metal).
 # ============================================================================
 
 project(nfsu2_recomp C)
@@ -30,44 +29,31 @@ if(NOT EXISTS "${NFSU2_GEN_DIR}/recomp_funcs.h")
                         "with --gen-dir, or pass -DNFSU2_GEN_DIR=<dir>.")
 endif()
 
-# The Vulkan renderer (xboxrecomp nv2a_vk) instead of OpenGL. On the Switch it
-# links mesa-switch's static NVK (NVK_SDK) and builds nfsu2x-vulkan.nro.
-option(NFSU2_VULKAN "Render with Vulkan instead of OpenGL" OFF)
-set(XBOXRECOMP_VULKAN ${NFSU2_VULKAN} CACHE BOOL "" FORCE)
-# Apple: the native Metal renderer too, the default at run time;
-# NFSU2_RENDERER=vulkan picks MoltenVK instead (src/apple/apple_main.c).
-if(APPLE)   # macOS: Metal alone (NFSU2_VULKAN=OFF) or beside MoltenVK
-    option(NFSU2_METAL "Also build the Metal renderer" ON)
+# Apple: the native Metal renderer (nv2a_metal, written for this port).
+if(APPLE)
+    option(NFSU2_METAL "Build the Metal renderer" ON)
 else()
     set(NFSU2_METAL OFF)
 endif()
 set(XBOXRECOMP_METAL ${NFSU2_METAL} CACHE BOOL "" FORCE)
+if(NOT NFSU2_METAL)
+    message(FATAL_ERROR "The Metal renderer is the only one: build on macOS with -DNFSU2_METAL=ON.")
+endif()
 
+# macOS: the pads and the keyboard go through the porting kit's input map (overlay/), not through xinput_device.c's SDL code.
+if(APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
+    set(XBOXRECOMP_KIT_INPUT ON CACHE BOOL "" FORCE)
+endif()
 add_subdirectory(${XBOXRECOMP_DIR} ${CMAKE_BINARY_DIR}/xboxrecomp)
 
 file(GLOB RECOMP_GEN_SOURCES CONFIGURE_DEPENDS "${NFSU2_GEN_DIR}/*.c")
 
-set(NFSU2_MANUAL_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/src/recomp_manual.c" CACHE FILEPATH
-    "Manual overrides matching the translated executable")
-set(NFSU2_REGION "NTSC-U" CACHE STRING "Translated executable profile: NTSC-U or PAL")
-if(NFSU2_REGION STREQUAL "PAL")
-    if(NFSU2_MANUAL_SOURCE STREQUAL "${CMAKE_CURRENT_SOURCE_DIR}/src/recomp_manual.c")
-        message(FATAL_ERROR "PAL requires tools/regen_pal.sh and its NFSU2_MANUAL_SOURCE output")
-    endif()
-    add_compile_definitions(NFSU2_REGION_PAL=1)
-elseif(NOT NFSU2_REGION STREQUAL "NTSC-U")
-    message(FATAL_ERROR "Unsupported executable profile ${NFSU2_REGION}")
-endif()
-
 set(GAME_SOURCES
-    src/main.c
-    ${NFSU2_MANUAL_SOURCE}
-    src/switch_nx.c
-    src/switch_saltynx.c
-    src/text_patch.c
-    src/movie_crop.c
-    src/hud_wide.c
-src/nic.c
+    src/nfsu2_main.c
+    src/nfsu2_logic.c
+    src/nfsu2_options_game.c
+    src/nfsu2_hooks.c
+    src/nfsu2_stub.c
 )
 
 if(WIN32)
@@ -79,35 +65,23 @@ endif()
 target_link_libraries(${PROJECT_NAME} PRIVATE xboxrecomp)
 
 # AppKit owns the main thread: window and events there, the title on its own
-# thread (src/apple/apple_main.c).
+# thread (src/apple/mac_main.c, our own Mac host).
 if(APPLE)
-    set_property(SOURCE ${NFSU2_MANUAL_SOURCE} APPEND PROPERTY COMPILE_OPTIONS "-ffp-contract=off")
     enable_language(OBJC)
     enable_language(CXX)
     enable_language(OBJCXX)
-    target_sources(${PROJECT_NAME} PRIVATE src/apple/apple_main.c src/apple/apple_game_state.c src/apple/apple_perf.m
-                                           src/apple/apple_keyboard.c src/apple/apple_textures.m
-                                           src/apple/apple_prompts.m src/apple/apple_window.m
-                                           src/apple/apple_menu.m src/apple/apple_player.c)
-    target_compile_definitions(${PROJECT_NAME} PRIVATE NFSU2_APPLE_TEXTURES=1)
-    set_source_files_properties(src/apple/apple_textures.m src/apple/apple_prompts.m src/apple/apple_window.m
-                                src/apple/apple_menu.m
+    target_sources(${PROJECT_NAME} PRIVATE src/apple/mac_main.c src/apple/mac_perf.m src/apple/host_calc.c
+                                           src/overlay/nfsu2_pad.cpp src/apple/apple_window.m
+                                           src/apple/apple_menu.m src/apple/apple_player.c src/apple/paths_ini.c)
+    set_source_files_properties(src/apple/apple_window.m src/apple/apple_menu.m src/apple/mac_perf.m
                                 PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
-    set_source_files_properties(src/apple/apple_perf.m PROPERTIES COMPILE_OPTIONS "-fobjc-arc"
-                                INCLUDE_DIRECTORIES "${XBOXRECOMP_DIR}/src/apu")
+    set_source_files_properties(src/apple/mac_main.c src/apple/mac_perf.m
+                                PROPERTIES INCLUDE_DIRECTORIES "${XBOXRECOMP_DIR}/src/apu;${XBOXRECOMP_DIR}/src")
     target_link_libraries(${PROJECT_NAME} PRIVATE "-framework Foundation" "-framework CoreGraphics"
-                          "-framework ImageIO" "-framework CoreText" "-framework AppKit")
+                          "-framework CoreText" "-framework AppKit")
 
-    # The overlay menu (src/overlay): Dear ImGui 1.92.9 (third_party/imgui, MIT) on Metal, the Roboto
-    # Medium font (third_party/fonts, Apache-2.0) compiled in, this port's version on its Advanced page.
-    set(IMGUI_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/imgui)
-    add_library(imgui STATIC ${IMGUI_DIR}/imgui.cpp ${IMGUI_DIR}/imgui_draw.cpp ${IMGUI_DIR}/imgui_tables.cpp
-                ${IMGUI_DIR}/imgui_widgets.cpp ${IMGUI_DIR}/backends/imgui_impl_metal.mm)
-    target_include_directories(imgui PUBLIC ${IMGUI_DIR} ${IMGUI_DIR}/backends)
-    set_source_files_properties(${IMGUI_DIR}/backends/imgui_impl_metal.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
-    file(READ ${CMAKE_CURRENT_SOURCE_DIR}/third_party/fonts/Roboto-Medium.ttf OVERLAY_FONT_HEX HEX)
-    string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," OVERLAY_FONT_BYTES "${OVERLAY_FONT_HEX}")
-    file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/generated/overlay_font.inc "${OVERLAY_FONT_BYTES}\n")
+    # The settings overlay (../overlay, the porting kit's: Dear ImGui 1.92.9 MIT, Roboto Apache-2.0, our own code MIT)
+    # on Metal and SDL2, with this port's table (src/overlay/nfsu2_options.cpp).
     set(PORT_VERSION "dev")
     if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/../VERSION)
         file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/../VERSION PORT_VERSION LIMIT_COUNT 1)
@@ -117,65 +91,49 @@ if(APPLE)
     if(NOT PORT_COMMIT)
         set(PORT_COMMIT "local")
     endif()
-    target_sources(${PROJECT_NAME} PRIVATE src/overlay/overlay.mm src/overlay/nfsu2_options.c)
-    set_source_files_properties(src/overlay/overlay.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc"
-                                INCLUDE_DIRECTORIES ${CMAKE_CURRENT_BINARY_DIR}/generated)
-    set_source_files_properties(src/overlay/nfsu2_options.c PROPERTIES COMPILE_DEFINITIONS
+    set(OVERLAY_BACKEND metal)
+    set(OVERLAY_SDL 2)
+    set(OVERLAY_TARGET ${PROJECT_NAME})
+    set(OVERLAY_OPTIONS_SRC ${CMAKE_CURRENT_SOURCE_DIR}/src/overlay/nfsu2_options.cpp)
+    set(OVERLAY_PORT_VERSION ${PORT_VERSION})
+    set(OVERLAY_BUILD_TESTS ON)
+    include(${CMAKE_CURRENT_SOURCE_DIR}/../overlay/overlay.cmake)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE OVERLAY_PREFIX="NFSU2")
+    set_source_files_properties(src/overlay/nfsu2_options.cpp PROPERTIES COMPILE_DEFINITIONS
                                 "NFSU2_PORT_VERSION=\"${PORT_VERSION}\";NFSU2_PORT_COMMIT=\"${PORT_COMMIT}\"")
-    target_link_libraries(${PROJECT_NAME} PRIVATE imgui "-framework Metal" "-framework QuartzCore")
-    target_link_libraries(imgui PUBLIC "-framework Metal" "-framework QuartzCore" "-framework Foundation")
-endif()
-
-# iOS app: SDL's UIKit glue runs apple_main.c's main as SDL_main; Vulkan via
-# MoltenVK; dependencies from tools/build_ios_deps.sh on CMAKE_PREFIX_PATH.
-if(IOS)
-    set(_nfsu2_bundle_name "NFSU2")
-    set(NFSU2_IOS_BUNDLE_ID "com.example.nfsu2x" CACHE STRING "iOS bundle identifier")
+    # This port's table against the kit's rules (the overlay's own tests are added by overlay.cmake).
+    add_executable(nfsu2_table_test tests/nfsu2_table_test.cpp src/overlay/nfsu2_options.cpp ${OVERLAY_CORE_SOURCES})
+    target_include_directories(nfsu2_table_test PRIVATE ${OVERLAY_DIR})
+    target_compile_definitions(nfsu2_table_test PRIVATE OVERLAY_PREFIX="NFSU2")
+    target_compile_features(nfsu2_table_test PRIVATE cxx_std_17)
+    add_test(NAME nfsu2_table COMMAND nfsu2_table_test)
+    # What the game reads from a pad or the keyboard against the SDL code it replaced (every stick and trigger value).
+    add_executable(nfsu2_pad_test tests/nfsu2_pad_test.cpp src/overlay/nfsu2_pad.cpp src/overlay/nfsu2_options.cpp
+                                  ${OVERLAY_CORE_SOURCES})
+    target_include_directories(nfsu2_pad_test PRIVATE ${OVERLAY_DIR} ${XBOXRECOMP_DIR}/src ${XBOXRECOMP_DIR}/src/input)
+    target_compile_definitions(nfsu2_pad_test PRIVATE OVERLAY_PREFIX="NFSU2")
+    target_compile_features(nfsu2_pad_test PRIVATE cxx_std_17)
+    add_test(NAME nfsu2_pad COMMAND nfsu2_pad_test)
+    # Keys are physical keys (scancodes), not the letters of a layout.
+    add_executable(nfsu2_key_test tests/nfsu2_key_test.cpp src/overlay/nfsu2_options.cpp ${OVERLAY_CORE_SOURCES}
+                                  ${OVERLAY_DIR}/sdl/overlay_sdl2.cpp)
+    target_include_directories(nfsu2_key_test PRIVATE ${OVERLAY_DIR})
+    target_compile_definitions(nfsu2_key_test PRIVATE OVERLAY_PREFIX="NFSU2")
+    target_compile_features(nfsu2_key_test PRIVATE cxx_std_17)
     find_package(SDL2 REQUIRED)
-    enable_language(OBJC)
-    target_sources(${PROJECT_NAME} PRIVATE src/ios/ios_host.c src/ios/ios_scene.m src/ios/ios_touch.m
-                                           src/ios/ios_import.m src/ios/ios_xiso.c src/ios/ios_touch_layout.m
-                                           src/ios/ios_touch_settings.m src/ios/ios_music.m)
-    set_source_files_properties(src/ios/ios_scene.m src/ios/ios_touch.m src/ios/ios_import.m
-                                src/ios/ios_touch_layout.m src/ios/ios_touch_settings.m src/ios/ios_music.m
-                                PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
-    target_link_libraries(${PROJECT_NAME} PRIVATE SDL2::SDL2main "-framework UniformTypeIdentifiers" "-framework AVFoundation")
-    target_sources(${PROJECT_NAME} PRIVATE ios/Assets.xcassets)
-    set_source_files_properties(ios/Assets.xcassets PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
-    set_target_properties(${PROJECT_NAME} PROPERTIES
-        MACOSX_BUNDLE TRUE
-        XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER "${NFSU2_IOS_BUNDLE_ID}"
-        XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "1,2"
-        XCODE_ATTRIBUTE_ASSETCATALOG_COMPILER_APPICON_NAME "AppIcon"
-        MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/ios/Info.plist.in"
-        MACOSX_BUNDLE_GUI_IDENTIFIER "${NFSU2_IOS_BUNDLE_ID}"
-        MACOSX_BUNDLE_BUNDLE_NAME "${_nfsu2_bundle_name}"
-        MACOSX_BUNDLE_SHORT_VERSION_STRING "0.1"
-        MACOSX_BUNDLE_BUNDLE_VERSION "1")
+    target_link_libraries(nfsu2_key_test PRIVATE SDL2::SDL2)
+    add_test(NAME nfsu2_key COMMAND nfsu2_key_test)
+    # The game files' own logic: save scan, timer watchdog, HUD rule, and the options rows' file and steps.
+    add_executable(nfsu2_logic_test tests/nfsu2_logic_test.c src/nfsu2_logic.c)
+    target_include_directories(nfsu2_logic_test PRIVATE src)
+    target_link_libraries(nfsu2_logic_test PRIVATE m)
+    add_test(NAME nfsu2_logic COMMAND nfsu2_logic_test)
+    add_executable(nfsu2_options_test tests/nfsu2_options_test.c)
+    target_include_directories(nfsu2_options_test PRIVATE src)
+    target_link_libraries(nfsu2_options_test PRIVATE m)
+    add_test(NAME nfsu2_options COMMAND nfsu2_options_test)
 endif()
 
-# Movies: VP6 decoded by FFmpeg instead of the lifted On2 decoder
-# (src/movie_vp6.c). NFSU2_FFMPEG_DIR is an install of the minimal LGPL
-# build from tools/build_ffmpeg_vp6.sh (libavcodec with only the vp6
-# decoder); without it the lifted decoder plays the movies.
-set(NFSU2_FFMPEG_DIR "" CACHE PATH "FFmpeg (vp6 decoder) install prefix")
-if(APPLE AND NFSU2_FFMPEG_DIR AND EXISTS "${NFSU2_FFMPEG_DIR}/Frameworks/avcodec.framework")
-    include(cmake/apple_ffmpeg.cmake)   # dynamic frameworks (tools/build_ffmpeg_apple.sh)
-elseif(NFSU2_FFMPEG_DIR)
-    if(NOT EXISTS "${NFSU2_FFMPEG_DIR}/lib/libavcodec.a")
-        message(FATAL_ERROR "no libavcodec.a in ${NFSU2_FFMPEG_DIR}/lib (tools/build_ffmpeg_vp6.sh)")
-    endif()
-    target_sources(${PROJECT_NAME} PRIVATE src/movie_vp6.c)
-    target_compile_definitions(${PROJECT_NAME} PRIVATE NFSU2_NATIVE_VP6=1)
-    # BEFORE: the Switch portlibs include dir has devkitPro's (GPL) FFmpeg headers.
-    target_include_directories(${PROJECT_NAME} BEFORE PRIVATE "${NFSU2_FFMPEG_DIR}/include")
-    target_link_libraries(${PROJECT_NAME} PRIVATE
-        "${NFSU2_FFMPEG_DIR}/lib/libavcodec.a" "${NFSU2_FFMPEG_DIR}/lib/libavutil.a")
-endif()
-
-if(NFSU2_VULKAN)
-    target_compile_definitions(${PROJECT_NAME} PRIVATE NFSU2_VULKAN=1)
-endif()
 if(NFSU2_METAL)
     target_compile_definitions(${PROJECT_NAME} PRIVATE NFSU2_METAL=1)
 endif()
@@ -195,10 +153,9 @@ if(WIN32)
     endif()
 else()
     # The generated chunks are huge straight-line functions; -O1 keeps GCC's
-    # memory and time per chunk sane while still allocating registers. The
-    # Switch and Apple arm64 use -O2; override NFSU2_GEN_OPT to trade build
-    # time and memory for optimisation on a particular machine.
-    if(NINTENDO_SWITCH OR APPLE)
+    # memory and time per chunk sane while still allocating registers. Apple
+    # arm64 gets -O2.
+    if(APPLE)
         set(NFSU2_GEN_OPT "-O2" CACHE STRING "Optimisation for the lifted code")
     else()
         set(NFSU2_GEN_OPT "-O1" CACHE STRING "Optimisation for the lifted code")
@@ -209,16 +166,14 @@ else()
     # NFSU2_LTO_JOBS parallel LTRANS jobs (memory: ~1-2 GB each).
     option(NFSU2_LTO "Link-time optimisation of the lifted code" OFF)
     set(NFSU2_LTO_JOBS "4" CACHE STRING "Parallel LTO link jobs")
-    set(NFSU2_GEN_FLAGS "${NFSU2_GEN_OPT};-w;-fno-strict-aliasing;-fwrapv")
-    if(NFSU2_LTO AND CMAKE_C_COMPILER_ID MATCHES "Clang")
-        list(APPEND NFSU2_GEN_FLAGS "-flto=thin")
-        set_property(SOURCE ${NFSU2_MANUAL_SOURCE} APPEND PROPERTY
-            COMPILE_OPTIONS "-flto=thin;-fno-strict-aliasing;-fwrapv")
-        target_link_options(${PROJECT_NAME} PRIVATE "-flto=thin" ${NFSU2_GEN_OPT})
-    elseif(NFSU2_LTO)
+    # -ffp-contract=off: x86 rounds every SSE mul and add; GCC on AArch64
+    # fuses a*b+c into fmadd by default, so arm64 computed different floats
+    # from the same guest code.
+    set(NFSU2_GEN_FLAGS "${NFSU2_GEN_OPT};-w;-fno-strict-aliasing;-fwrapv;-ffp-contract=off")
+    if(NFSU2_LTO)
         list(APPEND NFSU2_GEN_FLAGS "-flto=auto")
-        set_property(SOURCE ${NFSU2_MANUAL_SOURCE} APPEND PROPERTY
-            COMPILE_OPTIONS "-flto=auto;-fno-strict-aliasing;-fwrapv")
+        set_property(SOURCE src/nfsu2_hooks.c APPEND PROPERTY
+            COMPILE_OPTIONS "-flto=auto;-fno-strict-aliasing;-fwrapv;-ffp-contract=off")
         target_link_options(${PROJECT_NAME} PRIVATE
             "-flto=${NFSU2_LTO_JOBS}" "-flto-partition=balanced" ${NFSU2_GEN_OPT})
     endif()
@@ -227,50 +182,69 @@ else()
     target_link_libraries(${PROJECT_NAME} PRIVATE m)
 endif()
 
-# ── Nintendo Switch homebrew (devkitA64 + libnx) ────────────────
-#
-# Build with switch/build.sh. The NRO reads the extracted disc from
-# sdmc:/switch/nfsu2x/game/ (never an ISO); logs and nfsu2x_env.txt live in
-# sdmc:/switch/nfsu2x/.
-if(NINTENDO_SWITCH)
-    set(NFSU2_SWITCH_APP_NAME "NFS Underground 2 (Xbox recomp)" CACHE STRING
-        "Title shown in the homebrew menu")
-    set(NFSU2_SWITCH_AUTHOR "nfsu2-xbox" CACHE STRING "Author shown in the homebrew menu")
-    # The release lives here, not in the cache: a cached default stays at
-    # whatever the build directory was first configured with (the 0.4.5 NRO
-    # said 0.4.3). -DNFSU2_SWITCH_VERSION_OVERRIDE=x sets another one.
-    set(NFSU2_SWITCH_VERSION "0.5.13")
-    if(NFSU2_SWITCH_VERSION_OVERRIDE)
-        set(NFSU2_SWITCH_VERSION "${NFSU2_SWITCH_VERSION_OVERRIDE}")
-    endif()
-    set(NFSU2_SWITCH_ICON "${CMAKE_CURRENT_SOURCE_DIR}/assets/icon.jpg" CACHE FILEPATH
-        "256x256 JPEG icon (libnx default when empty)")
-
-    if(NFSU2_VULKAN)
-        # No GL: SDL is only the audio output; NVK comes with nv2a_vk.
-        target_link_libraries(${PROJECT_NAME} PRIVATE nx m)
-    else()
-        # switch-sdl2's GL path is EGL on switch-mesa.
-        target_link_libraries(${PROJECT_NAME} PRIVATE EGL glapi drm_nouveau nx m)
-    endif()
-    # SDL's audio thread gets a real-time priority and audren gaps are
-    # counted (switch_nx.c, "SDL's audio thread").
-    target_link_options(${PROJECT_NAME} PRIVATE
-        "LINKER:--wrap=SDL_SYS_SetThreadPriority"
-        "LINKER:--wrap=audrvVoiceAddWaveBuf")
-    set_property(SOURCE src/switch_nx.c APPEND PROPERTY
-        INCLUDE_DIRECTORIES "${XBOXRECOMP_DIR}/src/apu")
-    # switch_nx.c's loading screen asks EGL for the on-screen size.
-    target_include_directories(${PROJECT_NAME} PRIVATE "$ENV{DEVKITPRO}/portlibs/switch/include")
-
-    set(NFSU2_NACP "${CMAKE_CURRENT_BINARY_DIR}/nfsu2x.nacp")
-    nx_generate_nacp(OUTPUT "${NFSU2_NACP}"
-        NAME "${NFSU2_SWITCH_APP_NAME}"
-        AUTHOR "${NFSU2_SWITCH_AUTHOR}"
-        VERSION "${NFSU2_SWITCH_VERSION}")
-    if(NFSU2_SWITCH_ICON)
-        nx_create_nro(${PROJECT_NAME} NACP "${NFSU2_NACP}" ICON "${NFSU2_SWITCH_ICON}")
-    else()
-        nx_create_nro(${PROJECT_NAME} NACP "${NFSU2_NACP}")
-    endif()
+# Unit tests (ctest): the save-folder path rules of kernel_path.c and the paths.ini parser.
+if(APPLE)
+    enable_testing()
+    add_executable(test_kernel_path tests/test_kernel_path.c ${XBOXRECOMP_DIR}/src/kernel/kernel_path.c)
+    target_include_directories(test_kernel_path PRIVATE ${XBOXRECOMP_DIR}/src/kernel ${XBOXRECOMP_DIR}/src)
+    target_link_libraries(test_kernel_path PRIVATE platform)
+    add_executable(test_paths_ini tests/test_paths_ini.c src/apple/paths_ini.c)
+    target_include_directories(test_paths_ini PRIVATE src)
+    add_executable(test_vblank_sched tests/test_vblank_sched.c)
+    target_include_directories(test_vblank_sched PRIVATE ${XBOXRECOMP_DIR}/src)
+    add_executable(test_quit_wait tests/test_quit_wait.c ${XBOXRECOMP_DIR}/src/kernel/kernel_file_activity.c)
+    target_include_directories(test_quit_wait PRIVATE ${XBOXRECOMP_DIR}/src/kernel)
+    add_test(NAME quit_wait COMMAND test_quit_wait)
+    # The Mac host's pure parts and the thread QoS map.
+    add_executable(test_host_calc tests/test_host_calc.c src/apple/host_calc.c)
+    target_include_directories(test_host_calc PRIVATE src)
+    add_test(NAME host_calc COMMAND test_host_calc)
+    add_executable(test_darwin_qos tests/test_darwin_qos.c)
+    target_link_libraries(test_darwin_qos PRIVATE platform)
+    add_test(NAME darwin_qos COMMAND test_darwin_qos)
+    add_test(NAME vblank_sched COMMAND test_vblank_sched)
+    add_executable(test_mtl_pace tests/test_mtl_pace.c ${XBOXRECOMP_DIR}/src/nv2a_metal/mtl_pace.c)
+    target_include_directories(test_mtl_pace PRIVATE ${XBOXRECOMP_DIR}/src)
+    add_test(NAME mtl_pace COMMAND test_mtl_pace)
+    add_test(NAME kernel_path COMMAND test_kernel_path)
+    add_test(NAME paths_ini COMMAND test_paths_ini)
+    # The USB pad model's pure parts: reports, the pad script, bus addresses, the done queue.
+    add_executable(test_usb_pad tests/test_usb_pad.c ${XBOXRECOMP_DIR}/src/usb/usb_pad_core.c
+                   ${XBOXRECOMP_DIR}/src/usb/ohci_core.c)
+    target_include_directories(test_usb_pad PRIVATE ${XBOXRECOMP_DIR}/src)
+    add_test(NAME usb_pad COMMAND test_usb_pad)
+    # win32_compat: handle registry, PulseEvent and waiter count, delete on close, InterlockedOr/And, GetThreadId.
+    add_executable(test_win32_compat tests/test_win32_compat.c)
+    target_link_libraries(test_win32_compat PRIVATE platform)
+    add_test(NAME win32_compat COMMAND test_win32_compat)
+    # Guest kernel (own code): the guest ticket lock, dispatch lock, kernel depth, thread table, deferred start;
+    # and the timer table, vblank hold, contiguous arena and device bus.
+    add_executable(test_guest_sched tests/test_guest_sched.c ${XBOXRECOMP_DIR}/src/kernel/guest_sched.c)
+    target_include_directories(test_guest_sched PRIVATE ${XBOXRECOMP_DIR}/src/kernel ${XBOXRECOMP_DIR}/src)
+    target_link_libraries(test_guest_sched PRIVATE platform)
+    add_test(NAME guest_sched COMMAND test_guest_sched)
+    add_executable(test_kernel_parts tests/test_kernel_parts.c ${XBOXRECOMP_DIR}/src/kernel/contig_arena.c
+        ${XBOXRECOMP_DIR}/src/kernel/xbox_devbus.c ${XBOXRECOMP_DIR}/src/kernel/guest_vmem.c)
+    target_include_directories(test_kernel_parts PRIVATE ${XBOXRECOMP_DIR}/src/kernel ${XBOXRECOMP_DIR}/src)
+    target_link_libraries(test_kernel_parts PRIVATE platform)
+    add_test(NAME kernel_parts COMMAND test_kernel_parts)
+    # The NV2A -> MSL translator, run on the GPU (skips itself without a Metal device).
+    add_executable(test_mtl_translate tests/test_mtl_translate.m ${XBOXRECOMP_DIR}/src/nv2a_metal/mtl_translate.c)
+    target_include_directories(test_mtl_translate PRIVATE ${XBOXRECOMP_DIR}/src)
+    set_source_files_properties(tests/test_mtl_translate.m PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    target_link_libraries(test_mtl_translate PRIVATE "-framework Metal" "-framework Foundation")
+    add_test(NAME mtl_translate COMMAND test_mtl_translate)
+    add_executable(test_mtl_cachefile tests/test_mtl_cachefile.c ${XBOXRECOMP_DIR}/src/nv2a_metal/mtl_cachefile.c)
+    target_include_directories(test_mtl_cachefile PRIVATE ${XBOXRECOMP_DIR}/src)
+    add_test(NAME mtl_cachefile COMMAND test_mtl_cachefile)
+    add_executable(test_mtl_util tests/test_mtl_util.c ${XBOXRECOMP_DIR}/src/nv2a_metal/mtl_util.c)
+    target_include_directories(test_mtl_util PRIVATE ${XBOXRECOMP_DIR}/src)
+    add_test(NAME mtl_util COMMAND test_mtl_util)
+    # The pushbuffer executor's pure parts: vertex-program opcodes, the culling slice and bound, attribute
+    # formats, SET_VERTEX_DATA*, near-plane clipping.
+    add_executable(test_nv2a_exec tests/test_nv2a_exec.c ${XBOXRECOMP_DIR}/src/kernel/nv2a_vsh.c
+                                  ${XBOXRECOMP_DIR}/src/kernel/nv2a_vtx.c)
+    target_include_directories(test_nv2a_exec PRIVATE ${XBOXRECOMP_DIR}/src)
+    target_link_libraries(test_nv2a_exec PRIVATE m)
+    add_test(NAME nv2a_exec COMMAND test_nv2a_exec)
 endif()

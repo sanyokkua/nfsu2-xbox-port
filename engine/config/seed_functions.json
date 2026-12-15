@@ -1154,5 +1154,13 @@
  {
   "start": "0x00315FC6",
   "note": "Stub check round 5: BOUNDARY stub (real instruction start the lifter gave an empty body)"
+ },
+ {
+  "start": "0x00150106",
+  "note": "Stub check round 6 (NFSU1 lifter, 2026-12-15): code stub (real instruction start the lifter gave an empty body)"
+ },
+ {
+  "start": "0x00257291",
+  "note": "Stub check round 6 (NFSU1 lifter, 2026-12-15): a setter after a byte table; the lifter decoded the table into it"
  }
 ]
