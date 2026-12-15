@@ -138,14 +138,14 @@ void recomp_unimpl(const char *text, uint32_t va)
 /* Two copies of the MSVC CRT memmove (memcpy shares the body). Their tail and backward paths jump through tables
  * indexed by a register; lifted, a copy whose length is not a multiple of 4 and an overlapping backward copy lost
  * their tail. cdecl (dst, src, count), returns dst; esi and edi are left as they were. */
-static void crt_memmove(void)
+static void memmove_cdecl(void)
 {
     eax = nfsu2_guest_memmove((uint8_t *)XBOX_PTR(0), MEM32(esp + 4), MEM32(esp + 8), MEM32(esp + 12));
     esp += 4;
 }
 
-void sub_002A7EE0(void) { crt_memmove(); }
-void sub_002A9450(void) { crt_memmove(); }
+void sub_002A7EE0(void) { memmove_cdecl(); }
+void sub_002A9450(void) { memmove_cdecl(); }
 
 /* ---- D3D: GPU fence, and the interrupt handlers --------------------------------------------------------------- */
 
