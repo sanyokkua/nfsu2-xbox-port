@@ -75,7 +75,7 @@ void nfsu2_pause_pad_state(uint32_t state)
     static uint32_t last_step = ~0u, last_rc;
     static int have_rc;
     uint32_t step = G32(STEP_COUNT), flow, rc;
-    int in_race, driving, stopped, event;
+    int in_race, driving, clock_still, event;
     unsigned add;
 
     if (step == last_step)
@@ -85,9 +85,9 @@ void nfsu2_pause_pad_state(uint32_t state)
     in_race = flow == FLOW_RACE;
     rc = in_race && !intro_playing() ? race_clock() : 0;   /* 0: not started, as NFSU1's clock before the green light */
     driving = in_race && have_rc && rc != 0 && rc != last_rc;
-    stopped = in_race && have_rc && rc != 0 && rc == last_rc;
+    clock_still = in_race && have_rc && rc != 0 && rc == last_rc;
     add = nfsu2_pause_read(&s, __atomic_load_n(&s_pause_gen, __ATOMIC_ACQUIRE),
-                           __atomic_load_n(&s_pause_open, __ATOMIC_ACQUIRE), driving, stopped, &event);
+                           __atomic_load_n(&s_pause_open, __ATOMIC_ACQUIRE), driving, clock_still, &event);
     last_rc = rc;
     have_rc = in_race;
     if (add && state) {
@@ -98,7 +98,7 @@ void nfsu2_pause_pad_state(uint32_t state)
         fprintf(stderr, "[pause] menu opened while driving (race clock %u, step %u): Start sent\n", rc, step);
     else if (event == NFSU2_PEV_SKIPPED)
         fprintf(stderr, "[pause] menu opened, no Start: not driving (flow %u, race clock %u%s)\n", flow, rc,
-                stopped ? ", stopped: paused or finished" : in_race && rc == 0 ? ", not started" : "");
+                clock_still ? ", stopped: paused or finished" : in_race && rc == 0 ? ", not started" : "");
     else if (event == NFSU2_PEV_CONFIRMED)
         fprintf(stderr, "[pause] the game is paused (race clock stopped at %u, step %u)\n", rc, step);
     else if (event == NFSU2_PEV_NOT_CONFIRMED)

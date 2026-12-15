@@ -385,7 +385,7 @@ static void watch_frame(void)
     static int on = -1;
     static const char *dir;
     static unsigned frame;
-    static uint32_t last_flow = ~0u, last_nis;
+    static uint32_t watch_flow = ~0u, last_nis;
     static double t0;
     static uint32_t peek_a[16], peek_off[16], peek_v[16];
     static int peek_n, peek_deref[16];
@@ -402,10 +402,10 @@ static void watch_frame(void)
         return;
     frame++;
     flow = MEM32(FLOW_STATE);
-    if (flow != last_flow) {
-        fprintf(stderr, "[watch] frame %u, %.1f s: flow %u -> %u, step %u\n", frame, wall_s() - t0, last_flow, flow,
+    if (flow != watch_flow) {
+        fprintf(stderr, "[watch] frame %u, %.1f s: flow %u -> %u, step %u\n", frame, wall_s() - t0, watch_flow, flow,
                 MEM32(STEP_COUNT));
-        last_flow = flow;
+        watch_flow = flow;
     }
     if (MEM32(0x0038DBB0u) != last_nis) {   /* the race intro's camera sequence ("playing" word) */
         fprintf(stderr, "[watch] frame %u, %.1f s: NIS %u -> %u, step %u\n", frame, wall_s() - t0, last_nis,
