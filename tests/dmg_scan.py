@@ -25,8 +25,8 @@ MIN_WINDOW_HITS = 2
 LIFTED_NAMES_LIMIT = 150      # distinct sub_XXXXXXXX names; one lifted chunk has 250 to 400
 KIT_MUST_HAVE = ("kit/bin/probe", "kit/bin/install_steps.sh", "kit/mac/xdvdfs.py", "kit/mac/xbe_check.py",
                  "kit/mac/copy_disc.py", "kit/lib/link.txt", "kit/lib/cflags.txt")
-BAD_NAMES = ("*.xbe", "*.bin", "*.bun", "*.mad", "*.abk", "*.iso", "*.xiso", "*.icns", "*.pyc", "TRACKS", "FRONTEND",
-             "recomp_dispatch*", "recomp_*.o", "nfsu2")
+BAD_NAMES = ("*.xbe", "*.bin", "*.xmv", "*.awd", "*.bum", "*.btv", "*.bgv", "*.rws", "*.lwd", "*.hwd", "*.m2v", "*.xwb",
+             "*.iso", "*.xiso", "*.icns", "*.pyc", "NFSUNDER", "B3", "recomp_dispatch*", "recomp_*.o", "nfsu2")
 LIFTED_C = "recomp_*.c"
 
 failed = False

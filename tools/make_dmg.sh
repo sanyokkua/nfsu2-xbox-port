@@ -4,7 +4,7 @@
 # The players' DMG: "NFS Underground 2 Installer.app" (the porting kit's SwiftUI installer) with its kit: the lifter, the
 # engine's runtime and Apple host as compiled objects, our scripts, SDL for macOS 15+. No game code and no game data: the
 # installer builds the game on the player's Mac from their own disc image. tests/dmg_no_game_code.sh checks the result.
-#   tools/make_dmg.sh            -> build/dmg/NFS-Underground-<version>.dmg (+ .sha256)
+#   tools/make_dmg.sh            -> build/dmg/NFS-Underground-2-<version>.dmg (+ .sha256)
 # Needs: build/deps (tools/build_deps.sh) and the release build (tools/build_release.sh).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"; cd "$ROOT"
@@ -12,7 +12,7 @@ export PATH="/opt/homebrew/bin:$PATH"
 VERSION="$(cat VERSION)"
 NAME="NFS Underground 2"
 OUT=build/dmg; STAGE="$OUT/stage"; KIT="$OUT/kit"; APP="$STAGE/$NAME Installer.app"
-DMG="$OUT/NFS-Underground-$VERSION.dmg"
+DMG="$OUT/NFS-Underground-2-$VERSION.dmg"
 [ -z "$(git status --porcelain -- engine mac installer tools VERSION CHANGELOG.md)" ] ||
   { echo "uncommitted changes in the kit's sources (engine, mac, installer, tools): commit them first"; exit 1; }
 [ -f build/deps/lib/libSDL3.0.dylib ] || { echo "run tools/build_deps.sh first"; exit 1; }
@@ -39,7 +39,7 @@ echo "$VERSION" > "$KIT/VERSION"
 cp -R LICENSES/. "$KIT/licenses/"
 cp -R build/deps/share/licenses/. "$KIT/licenses/"
 cp LICENSE NOTICE THIRD_PARTY_NOTICES.md "$KIT/"
-echo "$NAME for Mac $VERSION ($(git rev-parse --short HEAD)): the source of everything in this kit is https://github.com/sanyokkua/nfsu-xbox-port/tree/v$VERSION plus the upstream projects listed in NOTICE." > "$KIT/SOURCE.txt"
+echo "$NAME for Mac $VERSION ($(git rev-parse --short HEAD)): the source of everything in this kit is https://github.com/sanyokkua/nfsu2-xbox-port/tree/v$VERSION plus the upstream projects listed in NOTICE." > "$KIT/SOURCE.txt"
 
 # the installer app: built here with the Command Line Tools' Swift, signed ad hoc. The script changes into installer/,
 # so every path is given absolute.
