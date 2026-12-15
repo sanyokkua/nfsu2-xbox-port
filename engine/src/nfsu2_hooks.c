@@ -37,6 +37,18 @@ extern void sub_002F1D80_gen(void);   /* D3D vblank handler */
 extern void sub_002F22F0_gen(void);   /* D3D PGRAPH software-method handler */
 extern void sub_00072F90_gen(void);   /* stream: read what is buffered */
 extern void sub_0032EB65_gen(void);   /* DirectSound: post a command to the DSP */
+extern void sub_001890C0_gen(void);   /* game step from the frame time */
+extern void sub_00337EEC_gen(void);   /* XInputGetState(handle, state), stdcall */
+extern void sub_00189220_gen(void);   /* seed the random state at boot */
+extern void sub_0004ADA0_gen(void);   /* the title's CPU counter read */
+extern void sub_0004D8A0_gen(void);   /* ms since a counter stamp */
+extern void sub_0004F0F0_gen(void);   /* profiling: a timed call */
+extern void sub_002B1EA0_gen(void);   /* GetTickCount */
+extern void sub_001842F0_gen(void);   /* seconds from the title's vblank count */
+extern void sub_0004B150_gen(void);   /* random integer below n, global state */
+extern void sub_0004B190_gen(void);   /* random float below x, global state */
+extern void sub_0004B0D0_gen(void);   /* random integer below n, own state */
+extern void sub_0004B100_gen(void);   /* random float below x, own state */
 
 /* Lifted functions called from here (declared in recomp_funcs.h; named so that regen keeps their plain names):
  *   sub_0032BFF0 / sub_0032C012 DirectSound lock / unlock     sub_00334F97 AC'97 channel re-arm */
@@ -65,6 +77,7 @@ void nv2a_pb_trap_taken(void);
 #define NV2A            0xFD000000u
 #define PGRAPH_NSOURCE  (NV2A + 0x400108u)
 #define PGRAPH_TRAP_ADR (NV2A + 0x400704u)
+#define PGRAPH_TRAP_DAT (NV2A + 0x400708u)
 #define AC97_NABM_TABLE 0x00335DE0u   /* a channel's NABM block offset, by its index ([channel]) */
 #define AC97_BASE       0xFEC00000u
 
@@ -205,6 +218,7 @@ void sub_002F1D80(void)
     IrqlRaise r = irql_enter();
 
     before = MEM32(blk + 0x1BC);
+    nfsu2_steplock_vblank();
     xbox_Nv2aVblankTaken();
     ecx = blk;
     sub_002F1D80_gen();
@@ -212,8 +226,18 @@ void sub_002F1D80(void)
     irql_leave(r);
 }
 
-/* The flip interval a Present asks for (a NOP software method, address low half 0x0100) is left as the title set
- * it: 2 vblanks in a race, 1 in the menus. */
+/* Flip interval. D3D Present arrives as a NOP software method: address low half 0x0100, data (interval << 5) | 1,
+ * interval 1/2/3 = 1/2/4 vblanks. The title asks for 2 in a race (30 fps) and 1 in the menus. The step lock (the
+ * default) chooses each flip (nfsu2_steplock_flip); with the lock off the title's interval stays. */
+static void pace_flip(void)
+{
+    uint32_t data = MEM32(PGRAPH_TRAP_DAT);
+    if (nfsu2_steplock_on() && (data & 0x1F) == 1) {
+        unsigned field = nfsu2_steplock_flip((data >> 5) & 7);
+        MEM32(PGRAPH_TRAP_DAT) = (data & ~0xE0u) | (field << 5);
+    }
+}
+
 void sub_002F22F0(void)
 {
     uint32_t blk = ecx, before, source;
@@ -222,6 +246,8 @@ void sub_002F22F0(void)
     nv2a_pb_trap_lock();
     before = MEM32(blk + 0x1BC);
     source = MEM32(PGRAPH_NSOURCE);
+    if (source && (MEM32(PGRAPH_TRAP_ADR) & 0xFFFF) == 0x0100)
+        pace_flip();
     ecx = blk;
     sub_002F22F0_gen();
     nv2a_pb_flip_retired(MEM32(blk + 0x1BC) - before);
@@ -316,4 +342,76 @@ void sub_0033518D(void)
     esp = frame;
     POP32(esp, g_ebp);
     esp += 4;
+}
+
+/* ---- game clock: the step lock and its proof tools (nfsu2_steplock.c) ------------------------------------------ */
+
+/* The game step (cdecl, the frame time in seconds at [esp+4]). The step lock gives the main loop's steps the Xbox's
+ * frame time; NFSU2_STEP_LOCK=0 leaves the argument as measured. */
+void sub_001890C0(void)
+{
+    uint32_t from = MEM32(esp);
+    float dt = MEMF(esp + 4), use = nfsu2_steplock_dt(dt, from);
+
+    if (use != dt)
+        MEMF(esp + 4) = use;
+    sub_001890C0_gen();
+    nfsu2_steplock_after_step();
+}
+
+/* NFSU2_PAD_STEPS: the script replaces what the title reads, on its own thread. Then the settings menu's pause press. */
+void sub_00337EEC(void)
+{
+    uint32_t state = MEM32(esp + 8);
+    sub_00337EEC_gen();
+    if (eax == 0) {
+        nfsu2_steplock_pad_state(state);
+        nfsu2_pause_pad_state(state);
+    }
+}
+
+/* The caller's caller, for the probes: the return address in the caller's frame, when ebp holds a guest frame and
+ * that word is a return address into the title's code (it follows a call rel32 or a call through a register or
+ * memory); else 0. */
+static uint32_t caller_ret(void)
+{
+    uint32_t f = g_ebp, r;
+    if (f < 0x10000u || f >= 0x04000000u - 8)
+        return 0;
+    r = MEM32(f + 4);
+    if (r < 0x00011006u || r >= 0x002E61E0u)
+        return 0;
+    if (MEM8(r - 5) == 0xE8 || MEM8(r - 2) == 0xFF || MEM8(r - 3) == 0xFF || MEM8(r - 6) == 0xFF)
+        return r;
+    return 0;
+}
+
+/* The title's CPU counter (sub_0004ADA0, no arguments, eax). In a race the reads that feed game state follow the
+ * steps (the step clock); NFSU2_PROBE lists every reader. */
+void sub_0004ADA0(void)
+{
+    uint32_t from = MEM32(esp);
+    nfsu2_steplock_probe(2, from, caller_ret());
+    sub_0004ADA0_gen();
+    eax = nfsu2_steplock_clock(eax, from);
+}
+
+void sub_0004D8A0(void) { nfsu2_steplock_probe(4, MEM32(esp), caller_ret()); sub_0004D8A0_gen(); }
+void sub_0004F0F0(void) { nfsu2_steplock_probe(5, MEM32(esp), caller_ret()); sub_0004F0F0_gen(); }
+void sub_002B1EA0(void) { nfsu2_steplock_probe(6, MEM32(esp), caller_ret()); sub_002B1EA0_gen(); }
+void sub_001842F0(void) { nfsu2_steplock_probe(7, MEM32(esp), caller_ret()); sub_001842F0_gen(); }
+
+/* NFSU2_PROBE: who draws random numbers in a race, and from which state ([0x38E094], or a state of its own). */
+void sub_0004B150(void) { nfsu2_steplock_probe(1, MEM32(esp), caller_ret()); sub_0004B150_gen(); }
+void sub_0004B190(void) { nfsu2_steplock_probe(1, MEM32(esp), caller_ret()); sub_0004B190_gen(); }
+void sub_0004B0D0(void) { nfsu2_steplock_probe(3, MEM32(esp), MEM32(esp + 8)); sub_0004B0D0_gen(); }
+void sub_0004B100(void) { nfsu2_steplock_probe(3, MEM32(esp), MEM32(esp + 8)); sub_0004B100_gen(); }
+
+/* The random state is seeded once at boot from the CPU counter (+0x12345678). NFSU2_SEED (a proof tool) sets it
+ * again when a race starts loading (nfsu2_steplock.c); here only the boot seed is logged. */
+void sub_00189220(void)
+{
+    sub_00189220_gen();
+    if (getenv("NFSU2_PROBE"))
+        fprintf(stderr, "[probe] boot random state %08X\n", MEM32(0x0038E094u));
 }
