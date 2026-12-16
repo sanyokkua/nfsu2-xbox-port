@@ -103,6 +103,18 @@ class Nfsu2(unittest.TestCase):
         self.assertEqual(r["gpu_p99"], 20.0)
         self.assertEqual(r["gpu_mb"], 464.0)
 
+    def test_seed_load_wait_is_not_race(self):
+        # marker at 1 s, load window ends at 5 s, the 3 s wait starts at 6 s: flips up to 10 s (6 + 3 + 1) are the load
+        text = stamped([(1_000_000, SETUP + "\n"), (5_000_000, LOAD),
+                        (6_000_000, "[steplock] waiting 3000 ms for the load to finish (NFSU2_SEED)\n"),
+                        (9_100_000, "[hitch] frame 9: 3005 ms -- x\n"), (16_000_000, W1),
+                        (15_000_000, ftime(12.0, 18.0)), (40_000_000, ftime(14.0, 20.0))])
+        rows = [(9_050_000, 3_005_000)] + [(10_000_100 + i * 33_000, 33_000) for i in range(100)]
+        r = P.parse_log(text, csv(rows))
+        self.assertEqual(r["max"], 33.0)
+        self.assertEqual(r["hitches"], 0)
+        self.assertEqual(r["gpu_p50"], 14.0)       # the window ending at 15 s began before the load ended: dropped
+
     def test_steps_and_rss(self):
         r = {k: None for k in P.KEYS}
         steps = "".join("%d m f6 r%d in=0.033 rng=1 | vb=2 late=%d dropped=%d load=0\n" % (100 + i, i, i // 100, i // 1000)

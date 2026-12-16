@@ -38,6 +38,7 @@ PERF = re.compile(r"^\[perf\] frames: (\d+) flips in ([\d.]+) s \(([\d.]+) fps\)
                   r"p99 ([\d.]+) max ([\d.]+), stutters (\d+) \(> ([\d.]+) ms\)")
 HITCH = re.compile(r"^\[hitch\] frame \d+: ([\d.]+) ms")
 FTIME = re.compile(r"^\[ftime\] .*gpu: p50 ([\d.]+) p99 ([\d.]+)")
+WAIT = re.compile(r"^\[steplock\] waiting (\d+) ms for the load")
 GPU_MB = re.compile(r"^\[gpu\] .*; ([\d.]+) MB in use")
 KEYS = ("fps_mean", "p50", "p95", "p99", "max", "stutters", "hitches", "worst_hitch_ms",
         "gpu_p50", "gpu_p99", "gpu_mb", "late", "dropped", "rss_mb")
@@ -78,7 +79,8 @@ def parse_log(text, csv_text=None):
     windows = []            # (flips, secs, fps, p50, p95, p99, max, stutters, limit_ms) after the marker
     load_end_us = None      # time stamp of the end of the first window after the marker (the dropped load window)
     hitches = []
-    ftimes, gpu_mb = [], []  # renderer windows after the marker: (gpu p50, gpu p99); MB in use
+    ftimes, gpu_mb = [], []  # renderer windows after the marker: (stamp, gpu p50, gpu p99); MB in use
+    wait_end_us = None       # the seed's load wait (a host sleep at the race setup) ends here: not race frames
     for line in text.splitlines():
         s = line.strip()
         m = STAMP.match(s)
@@ -96,18 +98,27 @@ def parse_log(text, csv_text=None):
             windows.append((int(m.group(1)), float(m.group(2)), float(m.group(3))) + tuple(float(x) for x in m.groups()[3:7])
                            + (int(m.group(8)), float(m.group(9))))
             continue
+        m = WAIT.match(s)
+        if m and us is not None:
+            wait_end_us = us + int(m.group(1)) * 1000 + 1_000_000
+            continue
         m = HITCH.match(s)
         if m:
-            hitches.append(float(m.group(1)))
+            hitches.append((us, float(m.group(1))))
             continue
         m = FTIME.match(s)
         if m:
-            ftimes.append((float(m.group(1)), float(m.group(2))))
+            ftimes.append((us, float(m.group(1)), float(m.group(2))))
             continue
         m = GPU_MB.match(s)
         if m:
             gpu_mb.append(float(m.group(1)))
     clean = [w for w in windows[1:] if w[0] > 0]
+    if wait_end_us is not None and load_end_us is not None:
+        load_end_us = max(load_end_us, wait_end_us)
+    if load_end_us is not None:
+        hitches = [h for h in hitches if h[0] is None or h[0] > load_end_us]
+    hitches = [h[1] for h in hitches]
     r = {k: None for k in KEYS}
     r["hitches"] = len(hitches) if race else 0
     r["worst_hitch_ms"] = max(hitches) if hitches else None
@@ -126,9 +137,13 @@ def parse_log(text, csv_text=None):
             r[key] = wmedian([(w[idx], w[0]) for w in clean])
         r["max"] = max(w[6] for w in clean)
         r["stutters"] = sum(w[7] for w in clean)
-    if len(ftimes) > 1:
-        r["gpu_p50"] = median([f[0] for f in ftimes[1:]])
-        r["gpu_p99"] = median([f[1] for f in ftimes[1:]])
+    if load_end_us is not None and all(f[0] is not None for f in ftimes):
+        ftimes = [f for f in ftimes if f[0] > load_end_us + 10_000_000]   # windows that start after the load
+    else:
+        ftimes = ftimes[1:]
+    if ftimes:
+        r["gpu_p50"] = median([f[1] for f in ftimes])
+        r["gpu_p99"] = median([f[2] for f in ftimes])
     if gpu_mb:
         r["gpu_mb"] = max(gpu_mb)
     return r

@@ -121,7 +121,9 @@ run_once() {
   rm -rf "$g" "$h" "$TMP/w"
   grep -aq "smoke time limit reached" "$log" || echo "bench: run $n did not exit by the smoke timer" >&2
   python3 -IB "$ROOT/tools/bench_parse.py" parse "$log" "$csv" "$st" "$tl"
-  [ -n "${BENCH_KEEP_LOG:-}" ] && cp "$log" "$BENCH_KEEP_LOG.$n" && { [ ! -f "$csv" ] || cp "$csv" "$BENCH_KEEP_LOG.$n.csv"; } || true
+  if [ -n "${BENCH_KEEP_LOG:-}" ]; then
+    cp "$log" "$BENCH_KEEP_LOG.$n"; for v in csv:"$csv" steps:"$st" time:"$tl"; do [ ! -f "${v#*:}" ] || cp "${v#*:}" "$BENCH_KEEP_LOG.$n.${v%%:*}"; done
+  fi
   rm -f "$log" "$csv" "$st" "$tl"
 }
 
