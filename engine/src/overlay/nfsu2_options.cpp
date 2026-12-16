@@ -269,8 +269,8 @@ static const OverlayControl g_controls[] = {
 };
 
 static const char *const g_about[] = {
-  "Built on xboxrecomp (sp00nz, MIT), parts of xemu (LGPL-2.1) and nfsu1-sw (antoxa2584x). Thanks to nfsu2-ios"
-  " (myUdav4iik) and NFSU2Deadware (LeoDeadware). Full credits: the README.",
+  "Built on xboxrecomp (sp00nz, MIT), parts of xemu (LGPL-2.1) and nfsu1-sw (antoxa2584x). Thanks to nfsu2-sw"
+  " (antoxa2584x), nfsu2-ios (myUdav4iik) and NFSU2Deadware (LeoDeadware). Full credits: the README.",
   "Not affiliated with Electronic Arts or Microsoft. Build " NFSU2_PORT_COMMIT ", macOS arm64, Metal.",
   nullptr,
 };
