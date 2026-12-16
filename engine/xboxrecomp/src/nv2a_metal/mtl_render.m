@@ -2481,9 +2481,162 @@ static void draw_one(const Nv2aRawBatch *b)
     }
 }
 
+/* ---- the freeze tool's draw controls (nv2a_mtl_debug_ctl; tests only) ----
+ * Draws are numbered from 0 in each frame. A new control text is taken at the next flip, so one frame never mixes
+ * two settings. Off (the default) costs one test per draw. */
+typedef struct { unsigned n; uint32_t v[256]; } DbgList;
+typedef struct {
+    int on;
+    DbgList hide, only, pick;       /* draw indices */
+    int match;                      /* pick by the stage program word too */
+    uint32_t match_shp;
+    int view, blend, ztest, zwrite, fog;     /* -1: as the title set it */
+    int vc_idx;                     /* -1: none */
+    float vc[4];
+    char dump[512];                 /* draw list of the next frame */
+} DbgCtl;
+static DbgCtl g_dbg, g_dbg_next;
+static int g_dbg_pending;
+static pthread_mutex_t g_dbg_lock = PTHREAD_MUTEX_INITIALIZER;
+static unsigned g_dbg_draw;
+static FILE *g_dbg_out;
+
+static void dbg_list(DbgList *l, const char *v)
+{
+    char *e;
+    l->n = 0;
+    while (*v && l->n < 256) {
+        long a = strtol(v, &e, 10), z = a;
+        if (e == v)
+            break;
+        if (*e == '-') {
+            v = e + 1;
+            z = strtol(v, &e, 10);
+        }
+        for (long i = a; i <= z && l->n < 256; i++)
+            l->v[l->n++] = (uint32_t)i;
+        v = *e == ',' ? e + 1 : e;
+    }
+}
+
+static int dbg_has(const DbgList *l, uint32_t i)
+{
+    for (unsigned k = 0; k < l->n; k++)
+        if (l->v[k] == i)
+            return 1;
+    return 0;
+}
+
+void nv2a_mtl_debug_ctl(const char *text)
+{
+    static const char *const views[] = { "final", "v0", "v1", "t0", "t1", "t2", "t3", "fog", "a", "white" };
+    DbgCtl c;
+    const char *line = text;
+    memset(&c, 0, sizeof c);
+    c.view = c.blend = c.ztest = c.zwrite = c.fog = c.vc_idx = -1;
+    c.on = text != NULL;
+    while (line && *line) {
+        char key[32], val[600];
+        const char *end = strchr(line, '\n');
+        size_t n = end ? (size_t)(end - line) : strlen(line);
+        if (n < sizeof val && sscanf(line, "%31[a-z0-9_]=%599[^\n]", key, val) == 2) {
+            if (!strcmp(key, "hide")) dbg_list(&c.hide, val);
+            else if (!strcmp(key, "only")) dbg_list(&c.only, val);
+            else if (!strcmp(key, "pick")) dbg_list(&c.pick, val);
+            else if (!strcmp(key, "match")) c.match = sscanf(val, "shp:%x", &c.match_shp) == 1;
+            else if (!strcmp(key, "blend")) c.blend = atoi(val);
+            else if (!strcmp(key, "ztest")) c.ztest = atoi(val);
+            else if (!strcmp(key, "zwrite")) c.zwrite = atoi(val);
+            else if (!strcmp(key, "fog")) c.fog = atoi(val);
+            else if (!strcmp(key, "dump")) snprintf(c.dump, sizeof c.dump, "%s", val);
+            else if (!strcmp(key, "vconst"))
+                sscanf(val, "%d:%f,%f,%f,%f", &c.vc_idx, &c.vc[0], &c.vc[1], &c.vc[2], &c.vc[3]);
+            else if (!strcmp(key, "view"))
+                for (int v = 0; v < (int)(sizeof views / sizeof views[0]); v++)
+                    if (!strcmp(val, views[v]))
+                        c.view = v;
+        }
+        line = end ? end + 1 : NULL;
+    }
+    pthread_mutex_lock(&g_dbg_lock);
+    g_dbg_next = c;
+    g_dbg_pending = 1;
+    pthread_mutex_unlock(&g_dbg_lock);
+}
+
+/* At the flip: the settings for the next frame, and the draw list file. */
+static void dbg_flip(void)
+{
+    if (g_dbg_out) {
+        fclose(g_dbg_out);
+        g_dbg_out = NULL;
+    }
+    g_dbg_draw = 0;
+    if (!g_dbg_pending)
+        return;
+    pthread_mutex_lock(&g_dbg_lock);
+    g_dbg = g_dbg_next;
+    g_dbg_pending = 0;
+    g_dbg_next.dump[0] = 0;         /* one list per request */
+    pthread_mutex_unlock(&g_dbg_lock);
+    if (g_dbg.dump[0] && (g_dbg_out = fopen(g_dbg.dump, "w")))
+        fprintf(g_dbg_out, "# idx prim nidx nvtx shp vp xform surf zeta blend(en:src:dst) zt:zf:zw fog tex0..3 "
+                           "a0..a3(guest:type:size:stride)\n");
+    g_dbg.dump[0] = 0;
+}
+
+static void dbg_draw(const Nv2aRawBatch *b)
+{
+    static uint32_t regs[0x800];
+    static float consts[192][4];
+    static uint32_t gen = 0x80000000u;
+    const uint32_t *r = b->regs;
+    uint32_t i = g_dbg_draw++, shp = r[0x1E70 / 4];
+    int sel = dbg_has(&g_dbg.pick, i) || (g_dbg.match && shp == g_dbg.match_shp) || (!g_dbg.pick.n && !g_dbg.match);
+    Nv2aRawBatch c;
+
+    if (g_dbg_out) {
+        fprintf(g_dbg_out, "%u %u %u %u %08X %u %u %08X %08X %u:%04X:%04X %u:%04X:%u %u %08X %08X %08X %08X", i, b->prim,
+                b->index_count, b->vertex_count, shp, b->vp_start, b->xform, b->color_va, b->zeta_va, r[0x304 / 4],
+                r[0x344 / 4] & 0xFFFFu, r[0x348 / 4] & 0xFFFFu, r[0x30C / 4], r[0x354 / 4] & 0xFFFFu, r[0x35C / 4],
+                r[0x29C / 4], b->tex_va[0], b->tex_va[1], b->tex_va[2], b->tex_va[3]);
+        for (int a = 0; a < 4; a++)
+            fprintf(g_dbg_out, " %08X:%u:%u:%u",
+                    b->direct[a].ptr ? (uint32_t)(b->direct[a].ptr - guest_ptr(0)) : 0u, b->direct[a].type,
+                    b->direct[a].size, b->direct[a].stride);
+        fputc('\n', g_dbg_out);
+    }
+    if (dbg_has(&g_dbg.hide, i) || (g_dbg.only.n && !dbg_has(&g_dbg.only, i)))
+        return;
+    if (!sel || (g_dbg.view < 0 && g_dbg.blend < 0 && g_dbg.ztest < 0 && g_dbg.zwrite < 0 && g_dbg.fog < 0
+                 && g_dbg.vc_idx < 0)) {
+        draw_one(b);
+        return;
+    }
+    c = *b;
+    memcpy(regs, r, sizeof regs);
+    if (g_dbg.view >= 0)
+        regs[0x1E70 / 4] = (shp & 0xFFFFFu) | (uint32_t)g_dbg.view << XL_VIEW_SHIFT;
+    if (g_dbg.blend >= 0) regs[0x304 / 4] = (uint32_t)g_dbg.blend;
+    if (g_dbg.ztest >= 0) regs[0x30C / 4] = (uint32_t)g_dbg.ztest;
+    if (g_dbg.zwrite >= 0) regs[0x35C / 4] = (uint32_t)g_dbg.zwrite;
+    if (g_dbg.fog >= 0) regs[0x29C / 4] = (uint32_t)g_dbg.fog;
+    if (g_dbg.vc_idx >= 0 && g_dbg.vc_idx < 192 && b->vp_consts && b->vp_const_count <= 192) {
+        memcpy(consts, b->vp_consts, b->vp_const_count * sizeof consts[0]);
+        memcpy(consts[g_dbg.vc_idx], g_dbg.vc, sizeof g_dbg.vc);
+        c.vp_consts = (const float (*)[4])consts;
+        c.vp_const_gen = gen++ | 0x80000000u;
+    }
+    c.regs = regs;
+    draw_one(&c);
+}
+
 static void draw_raw(const Nv2aRawBatch *b)
 {
-    draw_one(b);
+    if (g_dbg.on)
+        dbg_draw(b);
+    else
+        draw_one(b);
     g_in_draw_pass = 0;
 }
 
@@ -3206,6 +3359,7 @@ static void flip(void)
         fprintf(stderr, "  [MTLT] flip %u\n", R.frame);
     }
     frame_logs(now);
+    dbg_flip();
     blur_window();
     R.prev_flip_ms = now;
     close_render();
