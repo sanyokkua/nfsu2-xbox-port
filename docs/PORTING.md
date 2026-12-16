@@ -946,6 +946,31 @@ owner's race and the ones that started 67 units later left it at step 27; so it 
 drawn. For a player it
 only means two races with identical input can differ in traffic; physics and controls are untouched.
 
+## 31. Freeze and tweak: a render debug tool (2026-12-16)
+
+For render bugs that need many looks at one moment of a race. Off unless its variables are set; nothing changes for
+players (the step log of the owner's replay is identical without the switches, ctest passes).
+
+- `NFSU2_FREEZE=<r>` with `NFSU2_PAD_REPLAY`: the game thread stops before the step after race step r, so the picture
+  is the one `NFSU2_SHOTS` writes for r. The executor keeps the methods of the last frame the GPU received (up to its
+  `FLIP_STALL`) and, while the game is held, runs them again every 1/60 s on its own thread, leaving out what the title
+  would see (semaphore releases, software-method traps, the pattern-object fence, flip counters). Vertex and texture data
+  are read from guest memory as usual; the game does not run, so they stay as they were.
+- `NFSU2_DEBUG_CTL=<file>`: read again whenever its time stamp changes (also while the game runs). One `key=value` a line:
+  - draws (numbered from 0 in each frame): `hide=`, `only=`, `pick=` with lists and ranges (`3,7,10-20`),
+    `match=shp:00020421` (by the stage program word);
+  - `view=final|v0|v1|t0|t1|t2|t3|fog|a|white`: that input (rgb) instead of the combiner's result, for the picked or
+    matched draws (all draws when neither is given). The renderer carries the choice in bits 24-27 of the stage program
+    word, which the NV2A register does not have, so the pixel program is built for it like any other state;
+  - `blend=`, `ztest=`, `zwrite=`, `fog=` (0 or 1), `vconst=<idx>:x,y,z,w`: overrides for the same draws;
+  - `dump=<file>`: the next frame's draw list (index, primitive, index and vertex counts, stage word, program slot,
+    transform path, colour and depth targets, blend, depth, fog, the four textures, attribute pointers and formats);
+  - once per change: `poke=<guest addr>:<hex bytes>`, `shot=<stem>` (the next picture as `<stem>.bmp`), `step=1` (one
+    more step, then hold again), `run=1` (go on).
+
+A new control text is taken at the next flip, so a frame never mixes two settings. Limits: a poke to vertex data may not
+show while the renderer keeps that data cached; no keys (F9/F10) yet, the control file does it.
+
 ## Performance
 
 Measured on 2026-12-16 ([settings-audit.md](settings-audit.md) section 4) on a MacBook Pro M1 Pro, macOS 27, the
