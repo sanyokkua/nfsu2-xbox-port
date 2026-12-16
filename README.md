@@ -2,184 +2,349 @@
 
 *Need for Speed: Underground 2* (EA Black Box, 2004), the original Xbox version, running natively on Apple Silicon Macs.
 
-## What it is
+![A night race in Bayview, Resolution Scale 4x, Picture 16:9](docs/screenshots/race-city.jpg)
 
-The game's own program, translated from the Xbox's x86 code into C and compiled for your Mac. It is not an emulator: there is no
-virtual Xbox, the game runs as a normal Mac app, with the disc's own cars, city, music, text and movies. On top of that it has the
-things that make it play well on a Mac: 60 or 120 fps, a 16:10 picture without black bars, up to 4x the Xbox's resolution, bloom,
-ambient occlusion and a settings menu over the game.
+**[Download the installer](https://github.com/sanyokkua/nfsu2-xbox-port/releases/latest)** ·
+[Install](#install) · [Settings menu](#the-settings-menu) · [Performance](#performance) ·
+[Known issues](#known-issues-and-limits) · [How it works](#how-it-works) · [Build from source](#build-from-source) ·
+[Changelog](CHANGELOG.md)
 
-Almost everything here is other people's work, and this is their port as much as ours:
+**Version 0.2.0** (2026-12-16). Experimental, worked on when time allows; **not actively supported**.
 
-- [nfsu2-sw](https://github.com/antoxa2584x/nfsu2-sw) by **antoxa2584x** made the game run outside the Xbox, with
-  [xboxrecomp](https://github.com/sp00nznet/xboxrecomp) by **sp00nz**, which translates Xbox games to C and stands in for the
-  Xbox's hardware and system.
-- [nfsu2-ios](https://github.com/myUdav4iik/nfsu2-ios) by **myUdav4iik** brought it to Apple devices, with a Metal renderer.
-- [NFSU2Deadware](https://github.com/LeoDeadware/NFSU2Deadware) by **LeoDeadware** made it a Mac game: the frame rate, 16:10,
-  the resolution, the effects, and the idea of building the game on the player's own Mac.
+## Contents
 
-This project puts them together without changing the game's look (no HD texture packs, no translation), adds the settings menu
-and the installer, and keeps the same style as the other ports in this series
-([NFS Hot Pursuit 2](https://github.com/sanyokkua/nfs-hp2-ps2-port),
-[ProStreet](https://github.com/sanyokkua/speedbreaker-prostreet)).
+- [The game](#the-game)
+- [This port](#this-port)
+- [Screenshots](#screenshots)
+- [What you need](#what-you-need)
+- [Install](#install), [update from 0.1.x](#update-from-01x)
+- [Play](#play): [controls](#controls), [the settings menu](#the-settings-menu), [saving and quitting](#saving-and-quitting)
+- [Performance](#performance)
+- [Your files](#your-files)
+- [Known issues and limits](#known-issues-and-limits)
+- [How it works](#how-it-works) and [architecture](#architecture)
+- [Build from source](#build-from-source)
+- [Documentation](#documentation)
+- [Thanks](#thanks), [license](#license), [legal notice](#legal-notice)
 
-**Status:** races, free roam in the city, the menus, Quick Race and saves work at 60 and 120 fps on an M1 Pro with a gamepad.
+## The game
 
-- It is an experiment, worked on when time allows; it is **not actively supported**.
-- The game has **not been played from start to finish** on it; long Career sessions are untested.
-- Apple Silicon and **macOS 15 or newer** only, and only the **Xbox USA disc** (the European and Japanese editions have another
-  program and would need their own build).
+*Need for Speed: Underground 2* opens up the night: Bayview is a city you drive around freely between races, finding
+shops, events and other racers on the way. You race circuits, sprints, drift and drag events, the new street X and
+Underground Racing League races, and outrun rivals in the open city. The Career takes you from a borrowed car to the top
+of the scene, and the money you win goes into body kits, paint, vinyls, neon and performance parts. Quick Race lets you
+play any mode at once.
 
-How it was made, step by step: [docs/PORTING.md](docs/PORTING.md). Changes per version: [CHANGELOG.md](CHANGELOG.md).
+## This port
 
-## Install and play
+The game's own program, translated from the Xbox's x86 code into C and compiled for your Mac. **It is not an emulator:**
+there is no virtual Xbox. The game runs as a normal Mac app, with the disc's own cars, city, music, text and movies. You
+bring your own disc image; the installer builds the game on your Mac.
 
-You need an **Apple Silicon Mac with macOS 15 or newer** and your own disc image (ISO) of the **USA Xbox release** of
-*Need for Speed: Underground 2*. Nothing of the game is included: the installer builds it on your Mac from your disc.
+On top of the original it adds what makes it play well on a Mac:
 
-1. Download `NFS-Underground-2-<version>.dmg` from [Releases](https://github.com/sanyokkua/nfsu2-xbox-port/releases/latest),
-   open it and drag **NFS Underground 2 Installer** to Applications.
-2. **Open it.** The installer isn't notarized by Apple, so the first time macOS refuses. Close that message (don't move it to the
-   Trash), go to **System Settings > Privacy & Security**, scroll to the message about it, click **Open Anyway** and confirm.
-3. **Apple's Command Line Tools.** The game is compiled with them. If they aren't installed, macOS offers to install them: click
-   Install, and the installer goes on by itself when they are there.
-4. **Choose your disc image.** The installer copies the game's files (2.6 GB) into
-   `~/Library/Application Support/NFS Underground 2`, checks that it is the USA disc, translates the game's program to C and
-   compiles it. On an M1 Pro that takes about 4 minutes, once. A window shows how far it is.
-5. **NFS Underground 2** is put in Applications (in `~/Applications` when Applications isn't writable) and opens. Play it from
-   there. You can delete the disc image and the installer afterwards; opening the installer again offers Play or Rebuild.
+- **The Xbox's own speed and physics**: races run at the Xbox's 30 steps a second whatever your Mac does, so a race is the
+  same as on the console. 60 fps is an optional tweak (the cars accelerate about 2 to 3 % more slowly).
+- **A sharper, wider picture**: 4:3, 16:9 or your screen's own shape (nothing is ever cut off), a wider view to the sides
+  (Hor+), up to 8x the Xbox's resolution, anti-aliasing, 16x texture filtering, and a Detail Distance setting that keeps
+  detailed models farther away.
+- **Optional effects**: bloom and ambient occlusion, a choice of gamma; the game's own motion blur and car reflections can
+  be switched.
+- **A settings menu over the game**, opened with Back + Start, F1 or Cmd+,. In a race it pauses the game. Every setting
+  changes at once, with help on each.
+- **The game's own Options > Video** gains Resolution Scale, Picture and Car Reflections rows; hold **A** to skip a movie;
+  your volume levels are kept between runs.
+- **Controllers and keyboard**: any controller macOS knows; the keyboard, with keys you can change.
+- **An installer app** that reads your disc image, builds the game and can rebuild or remove it later, keeping your saves.
 
-### Controls
+Status of 0.2.0, on an M1 Pro with macOS 27 (checked with scripted input; the evidence is in
+[docs/PORTING.md](docs/PORTING.md)):
 
-**A controller** works as on the Xbox: anything macOS knows (Xbox, PlayStation, MFi), with rumble. Connect it before or while
-the game runs.
-
-**The keyboard** drives the game when no controller is connected (Settings > Input can make it always or never):
-
-| Key | Xbox controller | In the game |
-|---|---|---|
-| Arrows | D-pad and left stick | menus, steering |
-| A / D | left stick left / right | steering |
-| W / S | right / left trigger | gas / brake and reverse |
-| Enter | A and Start | select, "press Start", pause |
-| Esc, Backspace | B | back |
-| Space / Left Shift | X / Y | |
-| Q / E | White / Black | |
-| Tab / P | Back / Start | |
-| I J K L | right stick | |
-
-The keys can't be changed yet. The controller's buttons are the game's own Xbox layout. A modern pad's bumpers stand in for the
-original controller's White and Black buttons: **LB is White, RB is Black** (as in xemu). A press shorter than one of the
-game's frames is still seen once.
-
-### The settings menu
-
-| | Controller | Keyboard and mouse |
-|---|---|---|
-| Open and close | **Back + Start** together | **F1** (on a MacBook **fn+F1**, unless the F-keys are set as standard keys) or **Cmd+,** |
-| Choose a setting | D-pad or left stick up/down | arrows up/down, or the mouse |
-| Change it | D-pad or left stick left/right, **A** | arrows left/right, Enter, or click the arrows |
-| Change page | **LB / RB** | Q / E, Tab |
-| Close | **B** | Esc |
-
-While the menu is open the game gets no input. Under the list, the chosen setting says what it does, **where** you will see it
-(races and the city, the whole picture, the menus...) and, after a change, whether it was applied at once or needs a restart.
-At the bottom: **Reset page**, **Close** and **Quit Game**.
-
-| Page | Setting | Choices | Applies |
-|---|---|---|---|
-| Display | Display | Window, Full Screen | at once (F11 also switches it, for this run) |
-| | Resolution Scale | 1x, 1.5x, 2x, 2.5x, 4x (default) | at once |
-| | Frame Rate | 60 fps (default), 120 fps, 30 fps (the Xbox's) | after a restart (the row says "restart") |
-| Graphics | Anti-Aliasing, Anisotropic Filtering, Square Pixels | On/Off, Off-16x | at once |
-| | Car Reflections | Off, On (default, the Xbox's: some sides of the reflection every other frame), Every frame (all six sides each frame) | at once |
-| | Draw Distance | Normal (the original), Far (x2) | at once |
-| | Gamma | Original, Modern (brighter), Warm | at once |
-| | Effects | Bloom (default), Bloom + Ambient Occlusion, Off | at once |
-| | Motion Blur | Off, On (default, the game's own speed blur) | at once |
-| Audio | Master Volume | 0-100% (50% default) | at once |
-| Input | Vibration | Off, 10-100% | at once |
-| | Keyboard as Controller | Without a controller (default), Always, Off | after a restart |
-| Advanced | Performance Overlay | frames per second and the slowest frame, top left | at once (also **Cmd+Option+F**) |
-| | Logs | opens the logs folder in Finder | |
-
-Resolution Scale, the Graphics on/off rows and Vibration are the same settings as the game's own **Options > Video** and
-**Options > Gameplay**; changing them in either place changes both. The game's own sliders for music, speech and effects are in
-its **Options > Audio**.
-
-### Saving and quitting
-
-The game saves the way it always did: in its menus (Career saves, profiles). To quit, use **Quit Game** in the settings menu (it
-asks first), **Cmd+Q**, or close the window. Progress since your last save in the game is lost, as when an Xbox is switched off.
-
-### Your files
-
-Everything is in `~/Library/Application Support/NFS Underground 2/`:
-
-| Folder | What |
+| Area | Status |
 |---|---|
-| `game/` | the disc's files, and the game's saves (`UDATA/`) |
-| `player/` | `settings.ini` (the settings menu), `nfsu2x_options.txt` (the game's Options rows) |
-| `saves/`, `cache/` | the runtime's |
-| `logs/` | `nfsu2.log` (the last five runs) and `install.log` |
+| Boot, intro movies, menus, profiles | work; hold A skips a movie |
+| Quick Race (circuit) | works, at 30 and at 60 fps; a race replays step for step at any picture setting |
+| Free roam | works at the start of the Career (Bayview car park, 4 minutes of driving); the rest of the city not checked |
+| Career, saves | a new profile is made and saved; a Career was not played on 0.2.0 |
+| Controller and keyboard | scripted input through the game's own pad reads; not played by a person on 0.2.0 |
+| Settings menu | every row checked in the running game: [docs/settings-audit.md](docs/settings-audit.md) |
+| Installer | install, Stop, Rebuild, Remove and the update from 0.1.5 checked headless from the DMG; the window's choose and update screens seen |
 
-To remove the game, delete **NFS Underground 2** from Applications and this folder.
+Only the **USA Xbox disc** works (the European and Japanese editions have another program). Only Apple Silicon Macs.
 
 ## Screenshots
 
 | | |
 |---|---|
-| ![The freeway into the city at night, 119 fps](docs/screenshots/freeway-skyline-120fps.webp) | ![The Bayview sign above the freeway](docs/screenshots/bayview-sign.webp) |
-| The freeway at night, 120 fps (the counter top left) | The Bayview sign |
-| ![Nitrous at 158 mph with motion blur](docs/screenshots/nitrous-motion-blur.webp) | ![The plaza with its fountains, in free roam](docs/screenshots/plaza-fountains.webp) |
-| Nitrous at 158 mph, with motion blur | The plaza's fountains, in free roam |
-| ![The settings menu, Display page](docs/screenshots/settings-display.webp) | ![The settings menu, Graphics page](docs/screenshots/settings-graphics.webp) |
-| The settings menu: Display | The settings menu: Graphics |
+| ![A race past a hotel, the picture in the window's own shape](docs/screenshots/race-hotel.jpg) | ![Free roam at the start of the Career, 47 mph](docs/screenshots/free-roam.jpg) |
+| A circuit race; Picture "Screen" fills a 16:10 window | Free roam at the start of the Career |
+| ![The game's Options > Video with the port's three rows](docs/screenshots/game-options-video.jpg) | ![The game's own 16:9 next to Hor+](docs/screenshots/wide-view.jpg) |
+| The game's own Options > Video: Resolution Scale, Picture, Car Reflections | Wide view: the game's own 16:9 (left) and Hor+ (right), same place |
 
-Taken on an M1 Pro (3456 x 2234), Resolution Scale 4x.
+Taken on an M1 Pro from test runs (a window, Resolution Scale 4x unless the shot says otherwise).
+
+## What you need
+
+| | |
+|---|---|
+| Mac | Apple Silicon (M1 or newer). Intel Macs are not supported |
+| macOS | 15 (Sequoia) or newer |
+| Apple's Command Line Tools | needed to build the game on your Mac; the installer checks and tells you how to get them (`xcode-select --install`, about 1 GB). Xcode itself is not needed |
+| Disk space | about 2.6 GB when installed (the game's files are 2.5 GB, the app 28 MB); the install needs up to 2.9 GB while it builds, and the installer asks for 3.5 GB free |
+| Memory | <!-- AUDIT: memory (the game process at the default settings, graphics memory at 4x and 8x; is 8 GB enough?) --> |
+| The game | your own disc image (ISO) or a folder with the files of the **USA Xbox release** of *Need for Speed: Underground 2*. Nothing of the game is included |
+
+## Install
+
+1. **Download** `NFS-Underground-2-0.2.0.dmg` from [Releases](https://github.com/sanyokkua/nfsu2-xbox-port/releases/latest),
+   open it and drag **NFS Underground 2 Installer** to Applications.
+2. **Open it.** The installer isn't notarized by Apple, so the first time macOS refuses. Close that message (don't move it to
+   the Trash), go to **System Settings > Privacy & Security**, scroll to the message about it, click **Open Anyway** and
+   confirm.
+3. **Drop your disc image** (`.iso`, `.xiso`, `.bin`/`.cue`) or a folder with the game's files on the window, or click
+   Choose. The installer reads the image where it is (nothing is unpacked next to it) and shows what it found before
+   anything is written: game, region, and whether this port can use it. Other editions and other games are refused.
+4. **Check where it goes.** The app goes to Applications; the game's files, saves and logs go to
+   `~/Library/Application Support/NFS Underground 2/`. You can change each place. Press **Install**.
+5. **Wait a few minutes.** The installer copies the game's files, translates the game's program to C, compiles it and builds
+   the app, with a bar and the time of each step (about 3 minutes 40 seconds on an M1 Pro). "Show details" shows what it is
+   doing. You can **Stop** at any time: it removes what it wrote.
+6. **Play.** NFS Underground 2 opens when it is ready (you can untick that). You can delete the disc image and the installer
+   afterwards. Opening the installer again offers **Play**, **Rebuild** (after an update; it does not need the disc again and
+   keeps your saves and settings) and **Remove** (it keeps your saves unless you tick the box).
+
+If Apple's Command Line Tools are missing, the installer says so: open Terminal, type `xcode-select --install`, wait until it
+finishes and press Try again.
+
+| | |
+|---|---|
+| ![Choose your disc](docs/screenshots/installer-choose.png) | ![Already installed: Rebuild with 0.2.0](docs/screenshots/installer-update.png) |
+| Drop or choose your disc image | Opening it over an earlier version: Rebuild keeps your saves and settings |
+
+The app's icon is made from the game's own title image on your disc.
+
+### Update from 0.1.x
+
+Open the new installer. It finds the earlier install and offers **Rebuild with 0.2.0**; it does not ask for the disc again.
+
+- **Saves:** 0.1.x kept the game's saves in `game/UDATA` (and `game/TDATA`). The game now keeps them in
+  `saves/xboxrecomp/UDATA` and `TDATA`. Rebuild **copies** them there: the old files stay where they were, and a save that is
+  already in the new place is never overwritten.
+- **Settings** carry over (display mode, gamma, effects, volume, keyboard, the FPS counter, and the game's own Options rows
+  and volume levels). The old Frame Rate line is dropped: races now run at the Xbox's 30 fps, and 60 fps is a Tweak you turn
+  on yourself. The old Draw Distance, Motion Blur and Vibration lines are dropped too; their new rows start at the defaults.
+
+## Play
+
+### Controls
+
+**A controller** works as on the Xbox: anything macOS knows (Xbox, PlayStation, MFi). Connect it before or while the game
+runs. A modern pad's bumpers stand in for the original controller's White and Black buttons: **LB is White, RB is Black**.
+
+| Controller (PS4 name) | In the game |
+|---|---|
+| Right trigger (R2) | throttle |
+| Left trigger (L2) | brake, reverse |
+| Left stick, D-pad | steer; menus (in free roam the D-pad also opens the phone, as on the Xbox) |
+| A (Cross) | e-brake; select in menus; **hold** to skip a movie |
+| B (Circle) | nitrous; back in menus |
+| X (Square) / Y (Triangle) | shift up / shift down; help in menus |
+| Black (R1) / White (L1) | look back / change camera |
+| Start (Options) | pause |
+| Back (Share) | reset car |
+
+**The keyboard** drives the game when no controller is connected (Settings > Controls can make it always or never):
+
+| Key | Xbox controller | In the game |
+|---|---|---|
+| W / S | right / left trigger | throttle / brake and reverse |
+| A / D, arrows | left stick, D-pad | steering, menus |
+| Return, Keypad Enter | A (and Start) | e-brake; select; pause |
+| Esc, Backspace | B | nitrous; back |
+| Space / Left Shift | X / Y | shift up / shift down |
+| E / Q | Black / White | look back / change camera |
+| P | Start | pause |
+| Tab | Back | reset car |
+| I J K L | right stick | |
+
+Keys can be changed in the settings menu (Controls: choose a control, press Accept, then the new key).
+
+### The settings menu
+
+| | Controller | Keyboard and mouse |
+|---|---|---|
+| Open and close | **Back + Start** together (Share + Options on a PS4 pad) | **F1** (on a MacBook **fn+F1**) or **Cmd+,** |
+| Choose a setting | D-pad or left stick up/down | arrows up/down, or the mouse |
+| Change it | D-pad or left stick left/right, **A** | arrows left/right, Enter, or click the arrows |
+| Change section | **LB / RB** | Q / E, Tab |
+| Close | **B** | Esc |
+
+| | |
+|---|---|
+| ![Graphics: display](docs/screenshots/menu-graphics.jpg) | ![Controls](docs/screenshots/menu-controls.jpg) |
+| Graphics: display, Wide view and the FPS counter | Controls: the pad diagram and the keys |
+
+(These two shots are from a development build whose header still said v0.1.5; the rows are those of 0.2.0.)
+
+- **In a race the game pauses** behind the menu, on its own pause menu; choose Resume Race (or press Start) to drive on, as
+  on the Xbox. During the race intro, in the game's own pause menu and outside a race the game is left as it is.
+- Under the list, the chosen setting says **what it does, what you will see and what to watch out for**.
+- **Every setting changes at once**, without a restart. 60 fps changed during a race starts with the next race, so a race
+  never changes its physics halfway.
+- The choices go from the Xbox's own (or Off) on the left to more on the right. At the bottom: **Exit Game** (it asks
+  first) and **Close Menu**.
+
+| Section | Setting | Choices (default in bold) |
+|---|---|---|
+| Graphics | Display mode | Window, **Full Screen** (F11 also switches it, for this run) |
+| | Resolution Scale | 1x, 1.5x, 2x, 2.5x, 3x, **4x**, 5x, 6x, 7x, 8x. <!-- AUDIT: Resolution Scale speed line (which scale still holds 30 and 60 fps on the M1 Pro) --> |
+| | Picture | 4:3 (the Xbox's), **16:9**, Screen (your display's shape, up to 16:9: no bars on a 16:10 Mac). Never cut |
+| | Wide view | Game's own (the Xbox's 16:9: the 4:3 width with less above and below), **Hor+** (the 4:3 height with more at the sides). Only at 16:9 and Screen |
+| | Show FPS | **Off**, On (also **Cmd+Option+F**): frames shown each second on top, the slowest frame of that second in milliseconds below |
+| | FPS Corner, FPS Size | **Top left**, top right, bottom left, bottom right; Small, **Medium**, Large |
+| | Anti-Aliasing | Off, **On** |
+| | Anisotropic Filtering | Off, 2x, 4x, 8x, **16x** |
+| | Square Pixels | Off, **On** |
+| | Car Reflections | Off, **On** (the Xbox's: some sides of the reflection every frame, the others every other frame), Every frame (all six sides each frame) |
+| | Detail Distance | Original, 2x, **4x**<!-- AUDIT: Detail Distance default -->, 6x, 8x: how far detailed buildings, trees, signs and cars stay before the game swaps to simpler models |
+| | Gamma | **Original**, Modern (brighter), Warm |
+| | Effects | **Off**, Bloom, Bloom + AO (ambient occlusion) |
+| | Motion Blur | Off, **On** (the game's own speed blur) |
+| Sound | Master Volume | 0% to 100%, **100%** (the game's own sliders for music, speech and effects are in its Options > Audio) |
+| Controls | Keyboard as Controller | Off, **Without a controller**, Always |
+| | Pad diagram, key list, Test controller and keys, Reset keys | the test ends when you hold **B** for a second, or press Esc |
+| Tweaks | 60 fps | **Off** (the Xbox's 30 fps), On (changes the game: the cars accelerate about 2 to 3 % more slowly) |
+| Other | Game files, Saves, Logs | open the folder in Finder (behind the game; the menu says so) |
+| | About, Reset all settings | |
+
+Resolution Scale, Picture and Car Reflections are also rows of the game's own **Options > Video**; changing them in either
+place changes both. Anti-Aliasing, Anisotropic Filtering and Square Pixels are in the settings menu only. The game's own
+volume sliders (Options > Audio) are kept between runs. How each row was proven: [docs/settings-audit.md](docs/settings-audit.md).
+
+### Saving and quitting
+
+The game saves the way it always did: in its menus (profiles, Career). To quit, use **Exit Game** in the settings menu,
+**Cmd+Q**, or close the window. Progress since your last save is lost, as when an Xbox is switched off.
+
+## Performance
+
+Measured on a MacBook Pro M1 Pro (32 GB), macOS 27, in races:
+
+<!-- AUDIT: the bench ladder (stage, fps, p50/p95/p99/max ms, stutters, GPU ms, graphics memory), with the date, the binary and the method line -->
+
+GPU time per frame with the game's own effects (Quick Race, one lap, a window; one run each, so differences under about
+0.3 ms are noise):
+
+| Choice | 1x | 4x |
+|---|---|---|
+| Defaults (Motion Blur On, Car Reflections On) | 3.79 ms | 14.25 ms |
+| Motion Blur Off | 3.77 ms | 14.01 ms |
+| Car Reflections Every frame | 3.95 ms | 14.35 ms |
+
+- The races are paced by frames, as on the Xbox. A Mac that can't draw a frame in time makes the whole game slower, not just
+  the picture: choose a lower Resolution Scale if the FPS counter shows less than 30 (or 60 with the tweak).
+- Each scale, picture shape and Motion Blur or Car Reflections choice gives exactly the same race (checked step by step).
+- Install: about 3 minutes 40 seconds (translate about 3 minutes 15 seconds, compile about 25 seconds).
+- Older Macs (M1, M2 without Pro), external displays and 60 Hz-only displays were not measured.
+
+More numbers: [docs/PORTING.md](docs/PORTING.md), "Performance".
+
+## Your files
+
+Everything is in `~/Library/Application Support/NFS Underground 2/` (`game/`, `saves/` and `logs/` can be elsewhere if you
+changed them at install; `paths.ini` says where):
+
+| File or folder | What |
+|---|---|
+| `install.json` | the installer's record of what it made; Rebuild and Remove use it |
+| `paths.ini` | where the game's files, saves and logs are |
+| `game/` | the disc's files (and, from 0.1.x, the old `UDATA`/`TDATA` saves, kept as they were) |
+| `saves/` | the game's saves: `saves/xboxrecomp/UDATA/4541005a` (profiles and Career) and `saves/xboxrecomp/TDATA` |
+| `player/` | `settings.ini` (the settings menu), `nfsu2x_options.txt` (the game's Options > Video rows and its volume levels) |
+| `cache/` | the shader cache |
+| `logs/` | `nfsu2.log` (and the five runs before it) and the installer's logs |
+
+To back up your progress, copy `saves/`. To remove the game, use **Remove** in the installer, or delete
+**NFS Underground 2** from Applications and this folder.
+
+## Known issues and limits
+
+- **The settings menu pauses only a race being driven**: not during the race intro, not in the game's own pause menu,
+  not outside a race. The results screen, split screen and Career races were not checked.
+- **The 60 fps tweak changes the game**: the cars accelerate about 2 to 3 % more slowly and every step is half as long, so
+  lap times can change and races come out differently. It is off by default. The default (30 fps) is the Xbox's own.
+  **There is no 120 fps**: the game would run at double speed.
+- **Not played by a person on 0.2.0.** Races, free roam and menus were checked with scripted input; one track (Resort
+  Loop, Quick Race circuit) and one car carry the step-by-step proofs.
+- **Free roam was checked at the start of the Career only** (the Bayview car park); long drives across the city and other
+  districts were not.
+- **No Vibration row**: this runtime has no way to scale the controller's rumble. Vibration with a real pad was not checked
+  on 0.2.0.
+- **No controller button pictures**: the game shows the Xbox's own button pictures; the runtime has no hook to replace them.
+- **No progress bar for the hold-A movie skip**: hold A for 1.5 s. Some movies (the public notice, the Career's first story
+  movie) end on a plain A press, by the game's own rule.
+- **Volumes at a profile load:** the saved volume levels are handed to the game at start (seen working); handing them over
+  when a saved profile is loaded is written but was not seen run.
+- **Saves from 0.1.5:** the update copies them to the new place (checked file by file), but loading a real 0.1.5 profile in
+  the game after the update was not tested.
+- **The profile-name keyboard** shows no labels on several keys (not investigated).
+- **The installer window:** Stop in the middle of the compile step and a full install clicked through the window were not
+  driven by a script; the same steps in headless mode were.
+- **Picture:** Screen was checked on a 1.547 display only; 16:10 and displays wider than 16:9 (which get bars) were not
+  run. Under Hor+ the culling at the picture's edges while driving and the cut scenes were not checked.
+- **Detail Distance** keeps finer models farther out (measured in the game's own size test), but no frame was found where
+  the change is visible; objects still swap to simpler models in the distance, as on the Xbox.
+- **Performance was measured on one M1 Pro.** Resolution Scale above 4x needs a fast Mac (see [Performance](#performance)).
+- <!-- AUDIT: rows the settings audit lists as unproven -->
+- **Only the USA Xbox disc.**
+- **Licences:** see [License](#license). Parts of the runtime from nfsu1-sw and nfsu2-ios have no license upstream.
 
 ## How it works
 
 The Xbox runs the game's program, an x86 file called `default.xbe`, on an Intel CPU with Microsoft's kernel and an NVIDIA
 graphics chip. A Mac has none of these, so:
 
-- **The program is translated once.** A translator written in Python (xboxrecomp's) reads `default.xbe`, finds its functions
-  (about 20,000) and writes each as a C function. Apple's compiler turns that C into ARM code for your Mac. This happens on your
-  Mac, from your disc, when you install: the download holds none of the game.
-- **A runtime stands in for the Xbox.** What the game asked of the Xbox's kernel (threads, files, saves, timers) is done by
-  xboxrecomp's runtime with macOS. The memory layout is the Xbox's own, so the game's pointers work unchanged.
-- **Graphics:** the game still talks to the Xbox's graphics chip (it writes the chip's command lists). The runtime reads those
-  commands and nfsu2-ios's Metal renderer draws them on your Mac's GPU, at a higher resolution, then cuts the picture to 16:10.
-  NFSU2Deadware's code adds bloom, ambient occlusion and the frame pacing there.
-- **Sound:** the Xbox's audio chip is emulated (code from the xemu emulator) and played through SDL.
-- **Hand-written parts:** a few dozen functions are replaced by hand (nfsu2-sw): the movie decoder, the frame-rate limit, the
-  extra rows in the game's Options, and the places where a straight translation of the Xbox code doesn't work.
+- **The program is translated once, on your Mac.** xboxrecomp's translator reads `default.xbe`, finds its 19,941 functions
+  and writes each as C. Apple's compiler turns that C into ARM code. The download holds none of the game.
+- **A runtime stands in for the Xbox.** What the game asks of the Xbox's kernel (threads, files, saves, timers) is done with
+  macOS. The memory layout is the Xbox's own, so the game's pointers work unchanged.
+- **Graphics:** the game still writes the Xbox graphics chip's command lists. The runtime reads them and this project's
+  Metal renderer draws them on your Mac's GPU at a higher resolution, with the picture effects on top.
+- **The game clock:** each race step gets exactly the Xbox's frame time (two NTSC vblanks), and steps are paced to a 60 Hz
+  clock like the console's, so a race is the same on every Mac and at every setting.
+- **Sound:** the Xbox's audio chip is emulated (xemu's code) and played through SDL.
+- **Hand-written parts:** a few dozen of the game's functions are wrapped by hand (`engine/src/nfsu2_hooks.c`): the picture
+  shape and wide view, the pause, the detail distance, the step lock, the movie skip, the volumes, the extra Options > Video
+  rows, and places where a straight translation doesn't work.
 
-## Architecture
+The engine (runtime, renderer, Mac host, settings menu, installer) is shared with the sibling
+[NFS Underground](https://github.com/sanyokkua/nfsu-xbox-port) port; the game layer was written for this game.
 
-### From your disc to the app (once, when you install)
+### Architecture
+
+From your disc to the app (once, when you install):
 
 ```mermaid
 flowchart LR
-    ISO["your disc image<br/>(Xbox, USA)"] -->|"import, SHA-1 check"| GAME["the disc's files<br/>Application Support"]
+    ISO["your disc image<br/>(Xbox, USA)"] -->|"read in place, checked"| GAME["the disc's files<br/>Application Support"]
     GAME -->|"default.xbe"| LIFT["xboxrecomp's translator<br/>(Python + Capstone)"]
-    LIFT --> C["the game's code as C<br/>83 files"]
+    LIFT --> C["the game's code as C"]
     C --> CLANG["clang<br/>(Command Line Tools)"]
     KIT["installer kit: the runtime, the Mac host<br/>and the settings menu, compiled; SDL"] --> CLANG
     CLANG --> APP["NFS Underground 2.app<br/>(icon from the disc's title image)"]
 ```
 
-### While you play
+While you play:
 
 ```mermaid
 flowchart TB
-    subgraph mac["Mac host (engine/src/apple, engine/src/overlay)"]
+    subgraph mac["Mac host (engine/src/apple, overlay/)"]
         EV["main thread: window, keyboard,<br/>controllers (SDL)"]
-        MENU["settings menu (Dear ImGui)"]
+        MENU["settings menu (overlay/)"]
         PLAYER["player folder, settings.ini"]
     end
     subgraph game["the game (translated to C)"]
-        CODE["the game's functions<br/>+ hand-written overrides (nfsu2-sw)"]
+        CODE["the game's functions<br/>+ hand-written hooks"]
     end
     subgraph runtime["Xbox runtime (xboxrecomp)"]
         KRN["kernel: threads, files, saves, timers"]
@@ -191,43 +356,53 @@ flowchart TB
     EV -->|"Back+Start, F1"| MENU
     CODE --> KRN
     CODE --> APU --> OUT["SDL sound"]
-    CODE --> PB --> MTL["Metal renderer (nfsu2-ios)<br/>+ effects (NFSU2Deadware)"]
+    CODE --> PB --> MTL["Metal renderer<br/>+ picture effects"]
     MENU -->|"drawn over the frame"| MTL
     MTL --> SCREEN["your screen"]
 ```
 
-### The repository
-
 | Folder | What |
 |---|---|
-| `engine/` | everything the game is built from: the runtime (`xboxrecomp/`), the game's overrides and the Mac host (`src/`), the settings menu (`src/overlay/`), Dear ImGui and the font (`third_party/`) |
-| `installer/`, `mac/` | the installer app and the scripts it runs on the player's Mac (import, build, icon, app) |
-| `tools/` | for developers: dependencies, release build, boot check, play, the installer kit and DMG, publish check |
-| `tests/` | `dmg_no_game_code.sh`: the DMG holds no game code or data |
-| `docs/` | how the port was made, how `engine/` was put together (`upstream-patches/`), screenshots |
+| `engine/` | the runtime (`xboxrecomp/`), the game's hooks, step lock and the Mac host (`src/`), the settings table (`src/overlay/nfsu2_options.cpp`), seeds (`config/`), tests (`tests/`) |
+| `overlay/` | the porting kit's settings menu (Dear ImGui and the Roboto font) |
+| `installer/`, `mac/` | the installer app, its disc probe and the scripts it runs on your Mac (copy, build, icon, app) |
+| `tools/` | for developers: dependencies, release build, relift and stub check, boot check, benchmarks, the DMG, the publish check |
+| `tests/` | the DMG check (`dmg_no_game_code.sh`) and the installer scripts' tests |
+| `docs/` | how the port was made ([PORTING.md](docs/PORTING.md)), the research behind it (`research/`), the settings proof ([settings-audit.md](docs/settings-audit.md)), screenshots |
 
-Everything the port is built from is in this repository; nothing is downloaded at build time but SDL's pinned
-source and Capstone (pip). The
-repository and the DMG hold no game files and no translated code.
+## Build from source
 
-### Build from source (macOS, Apple Silicon)
+On an Apple Silicon Mac with macOS 15+, Apple's Command Line Tools, [Homebrew](https://brew.sh) and your own disc image:
 
 ```sh
 brew install cmake ninja
 python3 -m venv .venv && .venv/bin/pip install 'capstone<6'
-python3 mac/import_disc.py <your .iso> game/extracted   # your disc's files
-tools/build_deps.sh                   # SDL3 + sdl2-compat for macOS 15+ -> build/deps
-tools/build_release.sh                # translate (engine/gen) + build -> build/release/nfsu2_recomp
-tools/relift.sh                       # re-translate after a seed change, check the stubs (stubcheck.py), build
-tools/smoke.sh                        # boot check: 75 s, START presses, the settings menu, the last frame not black
-tools/play.sh                         # play this build (its own player folder)
-tools/make_dmg.sh                     # the installer DMG, checked by tests/dmg_no_game_code.sh
+python3 mac/copy_disc.py <your .iso> game/extracted   # the disc's files
+tools/build_deps.sh                    # SDL3 + sdl2-compat -> build/deps
+tools/build_release.sh                 # translate (engine/gen), stub check, build -> build/release/nfsu2_recomp
+tools/smoke.sh                         # boot check: 75 s, START presses, the settings menu, the last frame not black
+tools/play.sh                          # play this build (its own player folder)
+tools/make_dmg.sh                      # the installer DMG, checked by tests/dmg_no_game_code.sh
+installer/test.sh                      # the installer's tests (temp folders only)
 ```
 
-**Diagnostics.** Environment variables: `NFSU2_GAME_DIR=<folder>` (the game's files; no player folder then),
-`NFSU2_FPS_CAP=30|60|120` (wins over the menu for that run), `RECOMP_FPS_LOG=1`, `RECOMP_GL_DUMP=<prefix>,<frames>` (frame
-dumps), `NFSU2_SMOKE_SECONDS=<n>`, `NFSU2_OVERLAY_SCRIPT="<s>:open,<s>:next,..."` with `NFSU2_OVERLAY_SHOT=<prefix>` (scripted
-menu steps and screenshots). The installer: `NFSU2_IMPORT_ISO=<iso>`, `NFSU2_INSTALL_DIR=<folder>`, `NFSU2_NO_UI=1`.
+Diagnostics: `RECOMP_FPS_LOG=1` (frame and GPU times), `RECOMP_FRAME_CSV=<file>`, `RECOMP_GL_DUMP=<prefix>,<frames>`,
+`NFSU2_STEP_LOG=<file>` with `NFSU2_SEED` and `NFSU2_PAD_STEPS` (race determinism logs), `NFSU2_SHOTS=<stem>:<step>,...`
+(pictures at fixed race steps), `NFSU2_OVERLAY_SCRIPT` with `NFSU2_OVERLAY_SHOT` (scripted menu steps and shots). The
+installer without a window: `NFSU2_NO_UI=1` with `NFSU2_IMPORT_ISO=<image>` and `NFSU2_INSTALL_DIR=<folder>`. Full list:
+[AGENTS.md](AGENTS.md) and [docs/PORTING.md](docs/PORTING.md).
+
+## Documentation
+
+| Document | What |
+|---|---|
+| [CHANGELOG.md](CHANGELOG.md) | changes per version |
+| [docs/PORTING.md](docs/PORTING.md) | how the port was made: each problem, its cause, the fix and the evidence; performance; licence blockers |
+| [docs/settings-audit.md](docs/settings-audit.md) | how each setting was proven in the running game |
+| [docs/research/](docs/research/) | the game's clock and step lock, the 60 fps study, pause, picture shape, detail distance, movies, volumes, Options rows |
+| [installer/README.md](installer/README.md) | the installer app: files, tests, headless mode |
+| [AGENTS.md](AGENTS.md) | for developers and coding agents working on this repository |
+| [porting kit](https://github.com/sanyokkua/porting-kit) | the method, the installer and settings-menu templates, and the lessons from this and the other ports |
 
 ## Thanks
 
@@ -235,30 +410,34 @@ To everyone whose work this is built on:
 
 | Project | Author | What it gives this port | License |
 |---|---|---|---|
-| [nfsu2-sw](https://github.com/antoxa2584x/nfsu2-sw) | antoxa2584x (Anton Artemov) | the game's translation and everything it needs to run: seeds, overrides, the Options rows, movies | no license file; used here with credit, under this project's GPL-3.0-or-later |
-| [nfsu2-ios](https://github.com/myUdav4iik/nfsu2-ios) | myUdav4iik | the Apple host and the Metal renderer | no license file; as above |
 | [xboxrecomp](https://github.com/sp00nznet/xboxrecomp) | sp00nz | the Xbox translator and runtime | MIT |
-| [xemu](https://github.com/xemu-project/xemu) | xemu team | the audio chip and graphics parts in xboxrecomp | LGPL-2.1-or-later |
-| [NFSU2Deadware](https://github.com/LeoDeadware/NFSU2Deadware) | LeoDeadware | the Mac engine patches (frame rate, 16:10, resolution, effects), the installer's idea, kit, import and icon | MIT |
-| [SpeedBreaker](https://github.com/SpeedBreakerProject) | project(u) | the idea and the style of these Mac ports, the settings menu's design | GPL-3.0 |
+| [nfsu1-sw](https://github.com/antoxa2584x/nfsu1-sw) and [nfsu2-sw](https://github.com/antoxa2584x/nfsu2-sw) | antoxa2584x (Anton Artemov) | made these games run outside the Xbox: how the game is translated, and the lifter and runtime fixes that remain (this port's 0.1.x was built on nfsu2-sw; the hooks, kernel and timing are rewritten and ours) | no license file; used with credit under this project's GPL-3.0-or-later |
+| [nfsu2-ios](https://github.com/myUdav4iik/nfsu2-ios) | myUdav4iik | brought this game to Apple devices first; generic engine changes in `engine/xboxrecomp` as far as they remain (the renderer and Mac host here are written from scratch) | no license file; as above |
+| [nfsu1-android](https://github.com/cherepavel/nfsu1-android) | cherepavel | ideas behind runtime fixes in `engine/xboxrecomp` (our code is written from descriptions) | GPL-3.0-or-later |
+| [NFSU2Deadware](https://github.com/LeoDeadware/NFSU2Deadware) | LeoDeadware | made this game a Mac game first, and the idea of building it on the player's Mac (no code left) | MIT |
+| [xemu](https://github.com/xemu-project/xemu) | xemu team | the audio chip in xboxrecomp | LGPL-2.1-or-later |
+| [reUndr-ps5](https://github.com/bystritskiy/reUndr-ps5) | bystritskiy | the disc check by the executable's section digests (the idea) | MIT |
 | [Dear ImGui](https://github.com/ocornut/imgui) | Omar Cornut | draws the settings menu | MIT |
 | [Roboto](https://fonts.google.com/specimen/Roboto) | Google | the settings menu's font | Apache-2.0 |
 | [Capstone](https://github.com/capstone-engine/capstone) | Capstone team | reads the x86 code for the translator | BSD-3-Clause |
 | [SDL](https://github.com/libsdl-org/SDL), [sdl2-compat](https://github.com/libsdl-org/sdl2-compat) | SDL team | window, input, controllers, sound | Zlib |
 
-The license texts are in [LICENSES/](LICENSES/) and in the installer (`Contents/Resources/kit/licenses/`); details in
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Other ports in this series: [NFS Underground](https://github.com/sanyokkua/nfsu-xbox-port),
+[NFS Hot Pursuit 2](https://github.com/sanyokkua/nfs-hp2-ps2-port),
+[ProStreet](https://github.com/sanyokkua/speedbreaker-prostreet).
 
 ## License
 
-GPL-3.0-or-later ([LICENSE](LICENSE), [NOTICE](NOTICE)). The files of nfsu2-sw and nfsu2-ios keep their authorship; how
-`engine/` was made from them is in [docs/upstream-patches/](docs/upstream-patches/), and later changes are in this repository's
-history. **If you reuse this code, keep the credit to those projects and their links**, as we do. NFSU2Deadware's patches and
-scripts stay under the MIT License, xboxrecomp's xemu parts under the LGPL-2.1 (the installer links them on your Mac, so they can
-be relinked with your own versions).
+GPL-3.0-or-later as a whole ([LICENSE](LICENSE), [NOTICE](NOTICE)). The installer, the settings menu and the parts of
+`engine/` written for this project (named in [NOTICE](NOTICE)) are MIT ([LICENSES/MIT.txt](LICENSES/MIT.txt)). The files of
+nfsu1-sw and nfsu2-ios that remain keep their authorship and have no license file upstream;
+[docs/PORTING.md](docs/PORTING.md) ("GPL and licence blockers") lists them. **If you reuse this code, keep the credit to
+those projects and their links.** xboxrecomp's xemu parts stay under the LGPL-2.1: the installer links them on your Mac, so
+they can be relinked with your own versions. The license texts are in [LICENSES/](LICENSES/) and in the installer; details
+in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Legal notice
 
-Unofficial fan project, not affiliated with or endorsed by Electronic Arts or Microsoft. *Need for Speed* and *Underground* are
-trademarks of Electronic Arts Inc.; Xbox is a trademark of Microsoft. This repository and its releases contain no game code and no
-game data: you need your own legally obtained copy of the game, and the game is built from it on your own Mac.
+Unofficial fan project, not affiliated with or endorsed by Electronic Arts or Microsoft. *Need for Speed* and *Underground*
+are trademarks of Electronic Arts Inc.; Xbox is a trademark of Microsoft. This repository and its releases contain no game
+code and no game data: you need your own legally obtained copy of the game, and the game is built from it on your own Mac.
