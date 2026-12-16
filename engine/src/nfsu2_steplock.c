@@ -25,6 +25,11 @@
  *                          on the host (vblank count, wall time). Compare runs with: cut -d'|' -f1
  *   NFSU2_PAD_STEPS=<script>  pad 1 input by race step: "step:buttons:steps,...", buttons as RECOMP_PAD_SCRIPT's. In a
  *                          race it replaces what XInputGetState returns, on the game's thread.
+ *   NFSU2_PAD_RECORD=<file>  write pad 1 as the title reads it, one line each time it changes: game step, race step
+ *                          (-1 outside a race), then the 18 bytes of XINPUT_GAMEPAD in hex. For replaying a person's
+ *                          drive in tests.
+ *   NFSU2_PAD_REPLAY=<file>  play such a file back instead of the pad: outside a race by game step, in a race by race
+ *                          step (exact under the step lock).
  *   NFSU2_SEED=<hex>       the random state [0x38E094] set to this value when a race starts loading (proof tool).
  *   NFSU2_PROBE=1          print each call site that draws random numbers or reads a clock in a race (first time,
  *                          with the race step and whether it is the step's thread).
@@ -675,6 +680,105 @@ static void pad_parse(void)
 /* After the title's XInputGetState (sub_00337EEC), on the game's thread: in a race the script is the pad's only input,
  * buttons and sticks, keyed by the race step. XINPUT_STATE: +0 packet number, +4 buttons (word), +6 eight analog
  * buttons, +14 four sticks (short). */
+/* ---- pad record and replay (NFSU2_PAD_RECORD / NFSU2_PAD_REPLAY) ------------------------------------------------- */
+
+typedef struct { unsigned long long step; long race; uint8_t pad[18]; } PadRec;
+static FILE *s_rec;
+static int s_rec_on = -1;
+static uint8_t s_rec_last[18];
+static PadRec *s_play;
+static size_t s_play_n, s_play_menu, s_play_race;
+static uint8_t s_play_held[18];
+static int s_play_on = -1;
+
+static void pad_record(const uint8_t *x)
+{
+    int i;
+    if (s_rec_on < 0) {
+        const char *f = getenv("NFSU2_PAD_RECORD");
+        s_rec = f && *f ? fopen(f, "w") : NULL;
+        s_rec_on = s_rec != NULL;
+        if (s_rec_on) {
+            memset(s_rec_last, 0xFF, sizeof s_rec_last);
+            fprintf(stderr, "[steplock] recording pad 1 to %s\n", f);
+        }
+    }
+    if (!s_rec_on || !memcmp(x, s_rec_last, 18))
+        return;
+    memcpy(s_rec_last, x, 18);
+    fprintf(s_rec, "%llu %ld ", s_steps, s_race_step);
+    for (i = 0; i < 18; i++)
+        fprintf(s_rec, "%02x", x[i]);
+    fputc('\n', s_rec);
+    fflush(s_rec);
+}
+
+static void pad_replay_load(void)
+{
+    const char *f = getenv("NFSU2_PAD_REPLAY");
+    FILE *in = f && *f ? fopen(f, "r") : NULL;
+    char hex[64];
+    size_t cap = 0;
+    s_play_on = 0;
+    if (!in)
+        return;
+    for (;;) {
+        PadRec e;
+        int i, ok = 1;
+        if (fscanf(in, "%llu %ld %63s", &e.step, &e.race, hex) != 3)
+            break;
+        if (strlen(hex) != 36)
+            continue;
+        for (i = 0; i < 18; i++) {
+            unsigned v;
+            ok &= sscanf(hex + 2 * i, "%2x", &v) == 1;
+            e.pad[i] = (uint8_t)v;
+        }
+        if (!ok)
+            continue;
+        if (s_play_n == cap) {
+            cap = cap ? cap * 2 : 1024;
+            s_play = realloc(s_play, cap * sizeof *s_play);
+        }
+        s_play[s_play_n++] = e;
+    }
+    fclose(in);
+    s_play_on = s_play_n > 0;
+    fprintf(stderr, "[steplock] replaying %zu pad changes from %s\n", s_play_n, f);
+}
+
+/* The pad as it was at this point of the recording: in a race the last change at or before this race step, outside a
+ * race the last change at or before this game step (menus). Returns 0 when the recording has nothing yet. */
+static int pad_replay(uint8_t *x)
+{
+    size_t *at = s_race_step >= 0 ? &s_play_race : &s_play_menu;
+    const PadRec *hit = NULL;
+    if (s_play_on < 0)
+        pad_replay_load();
+    if (!s_play_on)
+        return 0;
+    while (*at < s_play_n) {
+        const PadRec *e = &s_play[*at];
+        int race = e->race >= 0;
+        if (race != (s_race_step >= 0)) {            /* skip the other phase's lines */
+            if (race && s_race_step < 0)
+                break;                              /* the race part waits for the race */
+            (*at)++;
+            continue;
+        }
+        if (race ? e->race > s_race_step : e->step > s_steps)
+            break;
+        hit = e;
+        (*at)++;
+    }
+    if (hit)
+        memcpy(s_play_held, hit->pad, 18);          /* the held state, reused until the next change */
+    else if (*at == 0)
+        return 0;
+    memcpy(x, s_play_held, 18);
+    return 1;
+}
+
 void nfsu2_steplock_pad_state(uint32_t state)
 {
     static uint32_t packet;
@@ -683,9 +787,16 @@ void nfsu2_steplock_pad_state(uint32_t state)
     int i, b;
     if (s_pad_n < 0)
         pad_parse();
-    if (r < 0 || !s_pad_n || !state)
+    if (!state)
         return;
     x = (uint8_t *)xbox_GetMemoryOffset() + state;
+    pad_record(x + 4);
+    if (pad_replay(x + 4)) {
+        G32(state) = 0x40000000u + ++packet;
+        return;
+    }
+    if (r < 0 || !s_pad_n)
+        return;
     memset(x + 4, 0, 18);
     for (i = 0; i < s_pad_n; i++)
         if (r >= s_pad[i].at && r < s_pad[i].at + s_pad[i].hold) {
