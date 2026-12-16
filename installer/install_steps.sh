@@ -35,9 +35,17 @@ SETTINGS_MAP=(
 SETTINGS_DROPPED=(fps NFSU2_FPS_CAP draw NFSU2_DRAW_DISTANCE blur NFSU2_BLUR_OFF)
 
 # Lines of player/nfsu2x_options.txt (the game's own Options rows) that are dropped. The five rows reflections, scale,
-# fxaa, aniso and square keep their names and values. Controller vibration is not in this version (for now); the
-# per-channel volume lines (menu_music, game_music, speech, sfx, tires, engine) are not read any more and are left alone.
+# fxaa, aniso and square keep their names and values. Controller vibration is not in this version (for now).
 OPTIONS_DROPPED=(vibration)
+# The game's six volume levels keep their values under new keys (old new).
+OPTIONS_RENAMED=(
+  "menu_music volume_menu"
+  "game_music volume_game"
+  "speech volume_speech"
+  "sfx volume_effects"
+  "tires volume_tires"
+  "engine volume_engine"
+)
 
 APP_VERSION_FILE="VERSION"
 
@@ -215,7 +223,7 @@ migrate_settings() {
 # Removes the dropped lines from the game's options file. Safe to run any number of times; other lines are kept as
 # they are, and a file that holds none of them is not touched.
 migrate_options() {
-  local file="$1" line key k changed=0
+  local file="$1" line key k pair changed=0 renamed=0
   [ -f "$file" ] || return 0
   : >"$file.part" || return 0
   while IFS= read -r line || [ -n "$line" ]; do
@@ -228,11 +236,20 @@ migrate_options() {
           continue 2
         fi
       done
+      for pair in "${OPTIONS_RENAMED[@]}"; do
+        if [ "${pair%% *}" = "$key" ]; then
+          changed=1
+          renamed=1
+          line="${pair#* }=${line#*=}"
+          break
+        fi
+      done
     fi
     printf '%s\n' "$line" >>"$file.part" || { rm -f "$file.part"; echo "LOG Options: could not be written, left as they were."; return 0; }
   done <"$file"
   if [ "$changed" = 1 ]; then
     mv "$file.part" "$file" || { rm -f "$file.part"; echo "LOG Options: could not be replaced, left as they were."; return 0; }
+    if [ "$renamed" = 1 ]; then echo "LOG Options: volume levels kept under their new names."; fi
   else
     rm -f "$file.part"
   fi

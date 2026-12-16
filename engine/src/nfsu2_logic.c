@@ -271,3 +271,87 @@ int nfsu2_detail_size(int size, float factor)
     s = (double)size * factor;
     return s > 2e9 ? (size > 2000000000 ? size : 2000000000) : (int)s;
 }
+
+/* ---- hold A to skip a movie ---------------------------------------------------------------------------------- */
+
+void nfsu2_skip_arm(Nfsu2Skip *s)
+{
+    s->done = 0;
+    s->holding = 0;
+}
+
+int nfsu2_skip_tick(Nfsu2Skip *s, int movie_on, unsigned level, double now, float *progress)
+{
+    double held;
+    *progress = 0.0f;
+    if (!movie_on || s->done || level < 0x40) {
+        s->holding = 0;
+        return 0;
+    }
+    if (!s->holding) {
+        s->holding = 1;
+        s->since = now;
+    }
+    held = (now - s->since) / NFSU2_SKIP_HOLD_S;
+    if (held < 1.0 - 1e-9) {          /* a hair under: 1.5 s measured as 4.6 - 3.1 */
+        *progress = held > 0.0 ? (float)held : 0.0f;
+        return 0;
+    }
+    *progress = 1.0f;
+    s->done = 1;
+    s->holding = 0;
+    return 1;
+}
+
+/* ---- the game's menu rows, its text table, its volumes -------------------------------------------------------- */
+
+int nfsu2_menu_step(uint32_t message, int choice, int n)
+{
+    if (n <= 0)
+        return 0;
+    if (choice < 0 || choice >= n)
+        choice = 0;
+    if (message == 0xB5971BF1u)
+        return (choice + 1) % n;
+    if (message == 0x9120409Eu)
+        return (choice + n - 1) % n;
+    return choice;
+}
+
+int nfsu2_text_repoint(uint32_t *pairs, uint32_t count, const uint32_t *hash, const uint32_t *addr, int n)
+{
+    int changed = 0;
+    for (uint32_t i = 0; i < count; i++)
+        for (int k = 0; k < n; k++)
+            if (pairs[2 * i] == hash[k]) {
+                changed += pairs[2 * i + 1] != addr[k];
+                pairs[2 * i + 1] = addr[k];
+                break;
+            }
+    return changed;
+}
+
+unsigned nfsu2_volumes_restore(float block[6], const float saved[6], unsigned have)
+{
+    unsigned changed = 0;
+    for (int i = 0; i < 6; i++) {
+        float v = saved[i];
+        if (!(have & (1u << i)) || v != v)
+            continue;
+        v = v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v;
+        if (block[i] != v) {
+            block[i] = v;
+            changed |= 1u << i;
+        }
+    }
+    return changed;
+}
+
+unsigned nfsu2_volumes_differ(const float block[6], const float saved[6], unsigned have)
+{
+    unsigned bits = 0;
+    for (int i = 0; i < 6; i++)
+        if (!(have & (1u << i)) || block[i] != saved[i])
+            bits |= 1u << i;
+    return bits;
+}

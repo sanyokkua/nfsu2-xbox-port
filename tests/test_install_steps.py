@@ -176,8 +176,8 @@ class MigrateOptions(Base):
         self.assertEqual(read(f), "reflections=1\nscale=250\nfxaa=0\naniso=8\nsquare=1\n")
         self.assertEqual(len([l for l in out if l.startswith("LOG Options: dropped vibration")]), 1)
 
-    def test_a_file_without_vibration_is_not_touched(self):
-        text = "reflections=1\nmenu_music=0.5\nengine=1.0\n"
+    def test_a_file_with_nothing_to_change_is_not_touched(self):
+        text = "reflections=1\nvolume_menu=0.5\nvolume_engine=1.0\n"
         f = os.path.join(self.t, "player", "nfsu2x_options.txt")
         write(f, text)
         before = os.stat(f).st_mtime_ns
@@ -185,9 +185,12 @@ class MigrateOptions(Base):
         self.assertEqual((rc, read(f), out), (0, text, []))
         self.assertEqual(os.stat(f).st_mtime_ns, before)
 
-    def test_the_old_volume_lines_are_left_alone(self):
-        f, _ = self.run_migration("vibration=0\nmenu_music=0.8\ngame_music=0.8\nspeech=1\nsfx=1\ntires=1\nengine=1\n")
-        self.assertEqual(read(f), "menu_music=0.8\ngame_music=0.8\nspeech=1\nsfx=1\ntires=1\nengine=1\n")
+    def test_the_old_volume_lines_get_the_new_keys(self):
+        f, out = self.run_migration("vibration=0\nmenu_music=0.8\ngame_music=0.7\nspeech=1\nsfx=0.5\ntires=0.2\n"
+                                    "engine=0.9\nfxaa=1\n")
+        self.assertEqual(read(f), "volume_menu=0.8\nvolume_game=0.7\nvolume_speech=1\nvolume_effects=0.5\n"
+                                  "volume_tires=0.2\nvolume_engine=0.9\nfxaa=1\n")
+        self.assertEqual(len([l for l in out if l.startswith("LOG Options: volume levels")]), 1)
 
     def test_no_file_is_not_an_error_and_is_not_created(self):
         f = os.path.join(self.t, "none.txt")

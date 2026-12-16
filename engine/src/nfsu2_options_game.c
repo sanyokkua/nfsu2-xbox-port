@@ -1,9 +1,11 @@
 /* SPDX-License-Identifier: MIT */
 /* Copyright (c) 2026 sanyokkua and contributors. MIT License (see LICENSES/MIT.txt).
  *
- * The extra rows on Options > Camera and the settings behind them. The rows are drawn by the hooks file; this
- * file owns the values: the choice of each row, nfsu2x_options.txt, and the renderer switches the choices drive.
- * The overlay (Settings menu) reads and writes the same values through nfsu2_option_get/set. */
+ * The values behind the renderer rows (Car Reflections, Resolution Scale, Anti-Aliasing, Anisotropic Filtering,
+ * Square Pixels) and the game's six volume levels, and their file, nfsu2x_options.txt in the working directory (the
+ * player folder). No guest memory here: the settings menu (overlay/nfsu2_options.cpp) reads and writes the rows through
+ * nfsu2_option_get/set, the game's own Options > Video rows do the same (nfsu2_hooks.c), and the hooks hand the volume
+ * levels in and out (nfsu2_volumes_saved/save). Every change is applied at once and written whole. */
 #include "nfsu2_game.h"
 
 #include <math.h>
@@ -23,19 +25,18 @@ enum { ROW_REFLECT, ROW_SCALE, ROW_AA, ROW_ANISO, ROW_SQUARE, ROW_TOTAL };
 #define OPTIONS_FILE "nfsu2x_options.txt"
 
 typedef struct {
-    const char *label;
     int n;
     const char *text[10];
     const int value[10];     /* what the choice means: percent, anisotropy level, or the flag itself */
 } Row;
 
 static const Row s_rows[ROW_TOTAL] = {
-    { "Car Reflections:",   3, { "Off", "On", "Every frame" },          { 0, 1, 2 } },
-    { "Resolution Scale:", 10, { "1x", "1.5x", "2x", "2.5x", "3x", "4x", "5x", "6x", "7x", "8x" },
-                            { 100, 150, 200, 250, 300, 400, 500, 600, 700, 800 } },
-    { "Anti-Aliasing:",     2, { "Off", "On" },                         { 0, 1 } },
-    { "Anisotropic:",       5, { "Off", "2x", "4x", "8x", "16x" },      { 1, 2, 4, 8, 16 } },
-    { "Square Pixels:",     2, { "Off", "On" },                         { 0, 1 } },
+    { 3, { "Off", "On", "Every frame" }, { 0, 1, 2 } },
+    { 10, { "1x", "1.5x", "2x", "2.5x", "3x", "4x", "5x", "6x", "7x", "8x" },
+      { 100, 150, 200, 250, 300, 400, 500, 600, 700, 800 } },
+    { 2, { "Off", "On" }, { 0, 1 } },
+    { 5, { "Off", "2x", "4x", "8x", "16x" }, { 1, 2, 4, 8, 16 } },
+    { 2, { "Off", "On" }, { 0, 1 } },
 };
 
 #ifdef NFSU2_METAL
@@ -47,7 +48,13 @@ static const Row s_rows[ROW_TOTAL] = {
 static int s_choice[ROW_TOTAL] = { 1, DEFAULT_SCALE_CHOICE, 1, 4, 1 };
 static int s_scale_saved;       /* the scale was chosen by the player (file or row), so the file keeps it */
 
-const char *nfsu2_row_label(int row) { return s_rows[row].label; }
+/* The volume levels, in the order of the game's block (its +4 .. +0x18). The installer renames the 0.1.5 file's
+ * volume lines to these keys (installer/install_steps.sh). */
+static const char *const k_volume_key[6] = { "volume_speech", "volume_menu", "volume_game", "volume_effects",
+                                             "volume_engine", "volume_tires" };
+static float s_volume[6];
+static unsigned s_volume_known;  /* bit i: s_volume[i] came from the file or a save */
+
 const char *nfsu2_row_text(int row) { return s_rows[row].text[s_choice[row]]; }
 int nfsu2_reflections_on(void) { return s_choice[ROW_REFLECT] != 0; }
 
@@ -99,7 +106,7 @@ static void log_state(void)
 
 static void save_file(void)
 {
-    FILE *f = fopen(OPTIONS_FILE ".tmp", "w");   // written whole, then renamed: a crash never leaves half a file
+    FILE *f = fopen(OPTIONS_FILE ".tmp", "w");   /* written whole, then renamed: a crash never leaves half a file */
     if (!f) {
         fprintf(stderr, "[options] cannot write " OPTIONS_FILE "\n");
         return;
@@ -108,6 +115,9 @@ static void save_file(void)
     if (s_scale_saved)
         fprintf(f, "scale=%d\n", value_of(ROW_SCALE));
     fprintf(f, "fxaa=%d\naniso=%d\nsquare=%d\n", s_choice[ROW_AA], value_of(ROW_ANISO), s_choice[ROW_SQUARE]);
+    for (int i = 0; i < 6; i++)
+        if (s_volume_known & (1u << i))
+            fprintf(f, "%s=%.2f\n", k_volume_key[i], s_volume[i]);
     if (fclose(f) != 0 || rename(OPTIONS_FILE ".tmp", OPTIONS_FILE) != 0) {
         fprintf(stderr, "[options] cannot write " OPTIONS_FILE "\n");
         remove(OPTIONS_FILE ".tmp");
@@ -122,15 +132,35 @@ static int choice_for_value(int row, int value)
     return -1;
 }
 
+/* "key=<number>": 1 and the number when the line is one of the six volume keys with a number after it. */
+static int read_volume(const char *line, int *which, float *value)
+{
+    for (int i = 0; i < 6; i++) {
+        size_t n = strlen(k_volume_key[i]);
+        char *end;
+        double v;
+        if (strncmp(line, k_volume_key[i], n) || line[n] != '=')
+            continue;
+        v = strtod(line + n + 1, &end);
+        if (end == line + n + 1)
+            return 0;
+        *which = i;
+        *value = (float)v;
+        return 1;
+    }
+    return 0;
+}
+
 static void read_file(void)
 {
     char line[128];
     FILE *f = fopen(OPTIONS_FILE, "r");
+    s_volume_known = 0;
     if (!f)
         return;
     while (fgets(line, sizeof line, f)) {
-        const char *v;
         int c;
+        float v;
         if (!strncmp(line, "reflections=", 12))      s_choice[ROW_REFLECT] = line[12] == '0' ? 0 : line[12] == '2' ? 2 : 1;
         else if (!strncmp(line, "fxaa=", 5))         s_choice[ROW_AA] = line[5] != '0';
         else if (!strncmp(line, "square=", 7))       s_choice[ROW_SQUARE] = line[7] != '0';
@@ -138,11 +168,13 @@ static void read_file(void)
             if ((c = choice_for_value(ROW_ANISO, atoi(line + 6))) >= 0)
                 s_choice[ROW_ANISO] = c;
         } else if (!strncmp(line, "scale=", 6)) {
-            v = line + 6;
-            if ((c = choice_for_value(ROW_SCALE, atoi(v))) >= 0) {
+            if ((c = choice_for_value(ROW_SCALE, atoi(line + 6))) >= 0) {
                 s_choice[ROW_SCALE] = c;
                 s_scale_saved = 1;
             }
+        } else if (read_volume(line, &c, &v)) {
+            s_volume[c] = v;
+            s_volume_known |= 1u << c;
         }
     }
     fclose(f);
@@ -207,9 +239,27 @@ int nfsu2_option_get(int which)
     return s_choice[which];
 }
 
+int nfsu2_option_count(int which)
+{
+    return which >= 0 && which < NFSU2_ROWS ? s_rows[which].n : 0;
+}
+
 void nfsu2_option_set(int which, int choice)
 {
     if (which < 0 || which >= NFSU2_ROWS || choice < 0 || choice >= s_rows[which].n)
         return;
     change(which, choice);
+}
+
+unsigned nfsu2_volumes_saved(float out[6])
+{
+    memcpy(out, s_volume, sizeof s_volume);
+    return s_volume_known;
+}
+
+void nfsu2_volumes_save(const float v[6])
+{
+    memcpy(s_volume, v, sizeof s_volume);
+    s_volume_known = 0x3Fu;
+    save_file();
 }

@@ -4,7 +4,8 @@
  * What the NFS Underground 2 game files (nfsu2_*.c) share with each other and with the host:
  *   nfsu2_main.c          boot of the guest
  *   nfsu2_hooks.c         overrides of lifted functions (the one file regen.sh scans)
- *   nfsu2_options_game.c  Options > Camera rows, nfsu2x_options.txt, the overlay's get/set
+ *   nfsu2_options_game.c  the values behind the game's own Options rows and the menu's renderer rows, the volumes,
+ *                         nfsu2x_options.txt
  *   nfsu2_host.c          host-thread helpers: save search, timer watchdog, R3
  *   nfsu2_steplock.c      the Xbox step lock and its proof tools (step log, pad by race step, seed, probes) */
 #ifndef NFSU2_GAME_H
@@ -18,13 +19,22 @@ int  nfsu2_game_main(void);              /* called by mac_main.c on the game thr
 
 /* ---- options (nfsu2_options_game.c) ---- */
 void nfsu2_options_load(void);           /* once at boot */
-int  nfsu2_option_get(int which);        /* the overlay: 0 reflections, 1 scale, 2 AA, 3 aniso, 4 square */
+int  nfsu2_option_get(int which);        /* the overlay and the game's rows: 0 reflections, 1 scale, 2 AA, 3 aniso,
+                                            4 square */
 void nfsu2_option_set(int which, int choice);
-const char *nfsu2_row_label(int row);
+int  nfsu2_option_count(int which);      /* its number of choices */
 const char *nfsu2_row_text(int row);     /* text of the current choice */
 void nfsu2_row_step(int row, int dir);   /* dir +1 / -1, wraps; applies, saves, logs */
 int  nfsu2_reflections_on(void);
 void nfsu2_refl_faces_every_frame(int on);   /* nfsu2_hooks.c: every reflection face each frame, or the disc's schedule */
+/* The game's six volume levels, in the order of its block (speech, menu music, game music, effects, engine, tires):
+ * the saved ones (returns the bits of those known), and a save of all six. */
+unsigned nfsu2_volumes_saved(float out[6]);
+void     nfsu2_volumes_save(const float v[6]);
+/* The settings menu's Picture row (overlay/nfsu2_options.cpp), for the game's own Picture row: 0 4:3, 1 16:9,
+ * 2 Screen; a change goes through the menu, so both show the same and settings.ini keeps it. */
+int  nfsu2_picture_get(void);
+void nfsu2_picture_choose(int choice);
 
 /* ---- host helpers (nfsu2_host.c) ---- */
 const char *nfsu2_game_dir(void);        /* NFSU2_GAME_DIR, else "game" */
@@ -98,6 +108,28 @@ typedef struct {
 } Nfsu2Pause;
 unsigned nfsu2_pause_read(Nfsu2Pause *s, unsigned gen, int open, int driving, int paused, int *event);
 
+/* Hold A to skip a movie (the logos and story movies ignore a press). Zeroed = armed; nfsu2_skip_arm re-arms it for the
+ * next movie. One tick per movie frame: movie_on = a movie is on, level = the A button's analog level (held at 0x40 or
+ * more), now in seconds. Returns 1 once, when A has been held NFSU2_SKIP_HOLD_S; *progress is 0..1 (0 when not held). */
+#define NFSU2_SKIP_HOLD_S 1.5
+typedef struct { int done, holding; double since; } Nfsu2Skip;
+void nfsu2_skip_arm(Nfsu2Skip *s);
+int  nfsu2_skip_tick(Nfsu2Skip *s, int movie_on, unsigned level, double now, float *progress);
+
+/* The game's own menu rows: the choice after a message (left 0x9120409E steps down, right 0xB5971BF1 up, both wrap;
+ * any other message keeps it). n choices; an out-of-range choice counts from the first. */
+int nfsu2_menu_step(uint32_t message, int choice, int n);
+
+/* The language table as the title keeps it after loading (count pairs of words: label hash, string address): the
+ * entries whose hash is in hash[0..n) get the matching addr. Returns how many entries changed. */
+int nfsu2_text_repoint(uint32_t *pairs, uint32_t count, const uint32_t *hash, const uint32_t *addr, int n);
+
+/* The six volume levels (0..1). restore: each saved level (bit i of `have`) is clamped and written into block[i];
+ * a NaN is skipped. Returns the bits whose value changed. differ: the bits where block differs from saved or saved
+ * is unknown. */
+unsigned nfsu2_volumes_restore(float block[6], const float saved[6], unsigned have);
+unsigned nfsu2_volumes_differ(const float block[6], const float saved[6], unsigned have);
+
 enum { NFSU2_TIMER_ENTRIES = 63, NFSU2_TIMER_SIZE = 0x44 };
 typedef struct {
     void *ctx;
@@ -112,7 +144,7 @@ typedef struct {
 /* One pass; seen[] is the watchdog's memory (id + 1 of an entry that looked lost). Returns how many it fired. */
 int nfsu2_watch_pass(const Nfsu2WatchEnv *env, uint32_t table, uint32_t seen[NFSU2_TIMER_ENTRIES], unsigned *logged);
 
-/* Rows added to Options > Camera: reflections only without a video renderer. */
+/* The values nfsu2_option_get/set know: reflections only without a video renderer. */
 #if defined(NFSU2_METAL)
 #define NFSU2_ROWS 5
 #else

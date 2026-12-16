@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* Copyright (c) 2026 sanyokkua and contributors. MIT License (see LICENSES/MIT.txt).
- * nfsu2_options_game.c: file parse and write, row steps, the overlay's get/set, RECOMP_GL_SCALE. The renderer's
+ * nfsu2_options_game.c: file parse and write, row steps, the overlay's get/set, RECOMP_GL_SCALE, the six volume
+ * levels. The renderer's
  * switches are plain variables here. Runs in a fresh temporary folder (the file is relative to the working dir). */
 #define NFSU2_METAL 1
 volatile int nv2a_vk_scale_pct, nv2a_vk_cube_maps, nv2a_vk_fxaa, nv2a_vk_aniso, nv2a_vk_square;
@@ -82,7 +83,7 @@ int main(void)
     CHECK(nfsu2_option_get(1) == 0 && nv2a_vk_scale_pct == 100);
     nfsu2_row_step(2, +1);
     CHECK(nfsu2_option_get(2) == 0 && nv2a_vk_fxaa == 0);
-    CHECK(!strcmp(nfsu2_row_text(3), "16x") && !strcmp(nfsu2_row_label(1), "Resolution Scale:"));
+    CHECK(!strcmp(nfsu2_row_text(3), "16x"));
     {   /* the scale steps: 1x .. 8x, rising; the old saved values (150, 250, 400) keep their steps */
         static const int pct[] = {100, 150, 200, 250, 300, 400, 500, 600, 700, 800};
         for (int i = 0; i < 10; i++) {
@@ -102,6 +103,33 @@ int main(void)
     put_file("fxaa=2\nsquare=0abc\n");                     /* "2" is on, "0abc" is off */
     nfsu2_options_load();
     CHECK(nfsu2_option_get(2) == 1 && nfsu2_option_get(4) == 0);
+
+    /* volumes: none saved yet; once saved they are written with the rows (two decimals) and read back */
+    {
+        float v[6], in[6] = { 0.5f, 0.25f, 1.0f, 0.0f, 0.75f, 0.3f };
+        put_file("reflections=1\n");
+        nfsu2_options_load();
+        CHECK(nfsu2_volumes_saved(v) == 0);
+        nfsu2_volumes_save(in);
+        CHECK(nfsu2_volumes_saved(v) == 0x3Fu && v[1] == 0.25f && v[5] == 0.3f);
+        get_file(text, sizeof text);
+        CHECK(strstr(text, "reflections=1\n") != NULL);
+        CHECK(strstr(text, "volume_speech=0.50\nvolume_menu=0.25\nvolume_game=1.00\nvolume_effects=0.00\nvolume_engine=0.75\n"
+                          "volume_tires=0.30\n") != NULL);
+        /* a row change keeps the volumes in the file */
+        nfsu2_option_set(0, 0);
+        get_file(text, sizeof text);
+        CHECK(strstr(text, "volume_tires=0.30\n") != NULL && strstr(text, "reflections=0\n") != NULL);
+        /* read back: some known, one bad, one out of range (kept as written: the game side clamps) */
+        put_file("volume_menu=0.8\nvolume_tires=abc\nvolume_engine=1.5\n");
+        nfsu2_options_load();
+        CHECK(nfsu2_volumes_saved(v) == 0x12u && fabsf(v[1] - 0.8f) < 1e-6f && v[4] == 1.5f);
+        /* any order; a key that is only a prefix of ours is not ours */
+        put_file("volume_tires=0.10\nvolume_game=0.40\nvolume_speech=1.00\nvolume_effects=0.90\nvolume_menu=0.50\n"
+                 "volume_engine=0.20\nvolume=0.70\n");
+        nfsu2_options_load();
+        CHECK(nfsu2_volumes_saved(v) == 0x3Fu && fabsf(v[0] - 1.0f) < 1e-6f && fabsf(v[5] - 0.1f) < 1e-6f);
+    }
 
     /* an unwritable folder reports and does not crash */
     chdir("/");
