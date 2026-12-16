@@ -226,7 +226,7 @@ static const OverlayRow g_rows[] = {
 
   // Controls (the diagram, the test and the key table come from the core)
   {OV_CONTROLS, 0, "Keyboard as Controller",
-   "Lets the keyboard play the game like a controller.", "Arrows or WASD drive, and Enter, Esc and Space act as buttons.",
+   "Lets the keyboard play the game like a controller.", "W and S drive, A and D or the arrows steer, and Enter, Esc and Space act as buttons.",
    "Always keeps it on next to a controller, as a second controller: player 2 can use the keyboard.",
    k_kbd, COUNT(k_kbd), 1, 0, 0, "NFSU2_KEYBOARD", k_kbd_v, apply_keyboard, 0, 0, 0, 0, 0},
 };
@@ -240,7 +240,10 @@ static void nfsu2_paths(OverlayPaths *out) {
 // stick_as_dpad 0: the Xbox console has sticks, the field does nothing here.
 static const OverlayGameInfo g_info = {"NFS Underground 2", "Xbox", OV_PAD_XBOX, nfsu2_paths, 0};
 
-// What each control does in the game (the manual's "Complete Controls", 2003) and its default keys. The keys are the ones
+// What each control does in the game and its default keys. Seen in NFSU2 (docs/settings-audit.md, Controls): A selects and
+// B goes back in the menus (the pause menu's own hints), Start pauses, R accelerates, and the left stick steers (Options >
+// Player > "Steer With: Left Thumbstick" is the default), so the D-pad's left and right do not steer by default. The other
+// buttons' race functions are not yet checked against the game's own screens. The keys are the ones
 // the keyboard-as-controller always had (arrows, A/D, W/S, Enter, Esc, Space, Left Shift, Q/E, Tab, P, I/J/K/L), tied to the
 // pad's positions: they act as that pad button, whatever the label here says. "|" separates several keys; Return is on A and
 // Start, as it always was ("press START", select, pause). An axis lists its negative keys second (left, down on a Y that is up).
@@ -255,10 +258,10 @@ static const OverlayControl g_controls[] = {
   {XB_WHITE, "Change camera", "Q", nullptr},
   {XB_START, "Pause", "P|Return|Keypad Enter", nullptr},
   {XB_BACK, "Reset car", "Tab", nullptr},
-  {XB_UP, "Menus: highlight", "Up", nullptr},
-  {XB_DOWN, "Menus: highlight", "Down", nullptr},
-  {XB_LEFT, "Steer; menus", "Left", nullptr},
-  {XB_RIGHT, "Steer; menus", "Right", nullptr},
+  {XB_UP, "Menus", "Up", nullptr},
+  {XB_DOWN, "Menus", "Down", nullptr},
+  {XB_LEFT, "Menus", "Left", nullptr},
+  {XB_RIGHT, "Menus", "Right", nullptr},
   {XB_LSTICK_X, "Steer; menus", "Right|D", "Left|A"},
   {XB_LSTICK_Y, "Menus", "Up", "Down"},
   {XB_RSTICK_X, "Not used", "L", "J"},
