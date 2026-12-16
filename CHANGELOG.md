@@ -22,14 +22,19 @@ and your saves and settings stay.
   Controls, Tweaks and Other, with what each setting does, what you will see and what to watch out for. Every setting
   changes at once, without a restart. At the bottom: Exit Game and Close Menu.
 - **The settings menu pauses a race**: opened while you drive, it brings up the game's own pause menu, so the race clock
-  stops. Choose Resume Race to drive on. During the race intro and the start countdown and outside a race the game is
-  left alone (known issue: the countdown runs on behind the menu).
+  stops. Choose Resume Race to drive on. This now includes the start countdown: opened during the race intro, the menu
+  pauses the game as soon as the countdown begins (the intro itself ignores the pause). Outside a race the game is left
+  alone.
 - **New rows:** **Wide view** (Game's own, or **Hor+** by default: the 4:3 height with more at the sides); **Detail
   Distance** (Original to 8x: detailed models stay farther away); **Motion Blur** (the game's own speed blur, On or Off);
   **Car Reflections: Every frame** (all six sides of the reflection each frame); **Show FPS** with its corner and size;
   **Keyboard as Controller**, with keys you can change and a test for the controller and the keys.
 - **Resolution Scale** now goes 1x to 8x; **Picture** is 4:3 (the Xbox's), 16:9 or Screen (your display's shape). Nothing
   is cut off any more: the old 16:10 crop and the movie crop are gone.
+- **The race HUD sits nearer the screen edges** on a wide picture (minimap, speedometer, position and lap panels): 40
+  points (of 480) farther out than the game's own 16:9 places, at every wide shape; 4:3 is the Xbox layout, centred texts
+  stay centred. Found in the first play test: a race started at 4:3 kept its HUD in the middle after a change to 16:9 or
+  Screen; it now moves out at once.
 - **The game's own Options > Video** has Resolution Scale, Picture and Car Reflections rows; a change in either place shows
   in both.
 - **Hold A to skip a movie** (1.5 s).

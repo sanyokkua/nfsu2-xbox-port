@@ -609,7 +609,7 @@ Settings audit ([settings-audit.md](settings-audit.md) section 5): opened while 
 clock stopped at 7394 and the player car and the random state did not change for about 80 s, through two more
 openings.
 
-**Open.** **The start countdown is not paused:** opened at race step 250 (the green light at 330) the decision says
+**Fixed in section 29.3** (play test round 1). Was: **the start countdown is not paused:** opened at race step 250 (the green light at 330) the decision says
 `not driving (flow 6, race clock 0, not started)` (which of the two inputs keeps it at 0 there was not traced), so no Start is sent and the
 countdown runs on; kept open past the green light, the race starts without the player. Sending Start there needs proof
 that the title accepts a pause in the countdown.
@@ -773,6 +773,115 @@ rate, draw distance and blur lines and the `vibration` options line, and renames
 
 **Not proven.** Stop in the middle of the compile step and a click-through install in the window were not driven by a
 script; loading a real 0.1.5 profile in the game after the update (the files are proven, not the in-game load).
+
+## 29. Play test round 1 (2026-12-16)
+
+The owner's first play test: a 28-minute recording (Quick Race at 4:3 then 16:9, a Career circuit, sprint, drag and
+drift races, the Car Specialties and Graphics shops) and 16 annotated shots. Proof runs (evidence shots kept with the
+session's scratch files, not in the repo): Quick Race on the first circuit, `NFSU2_SEED=1234ABCD`, `NFSU2_PAD_STEPS`, `NFSU2_STEP_LOG`, `NFSU2_SHOTS` (race steps), one run at a time.
+
+### 29.1 HUD left in the middle after a Picture change (shot 1)
+
+**Cause** (proven). The title builds the HUD packages through `sub_0013A3C0` (move the side objects out) only when its
+widescreen byte `[0x406CD4]` is set, and the port set the byte from the shape in use. A race started at 4:3 therefore
+built its HUD without that call, the port never learned the package, and the live re-shift (section 22) had nothing to
+move: Picture 16:9 or Screen mid-race left minimap, speedometer and position table inside the 4:3 area. A race started
+wide (shots 7-14) was fine. Run hud-before (race built at 4:3, Picture -> 16:9 by the overlay at 85 s): no
+`HUD package` line, HUD centred at race steps 1700 and 2000.
+
+**Fix** (`nfsu2_hooks.c`). The byte is always 1, so every HUD package goes through the `sub_0013A3C0` wrapper; at 4:3
+the wrapper records the package and returns without calling the title's code (the 4:3 layout, the Xbox's); wide, it
+calls it. The live re-shift then moves a package built at 4:3 when the shape changes. Run hud-after1: `built at 4:3
+(the title's layout)`, then `HUD_SingleRace.fng on screen: moved by ...` and the HUD at the edges.
+
+### 29.2 HUD nearer the edges (owner request)
+
+**Fix** (`nfsu2_logic.c` `nfsu2_hud_edge_shift`, unit-tested). Wide, the side objects move 40 (of the 480-high picture)
+farther out than the title's own offset 320 x (shape x 3/4 - 1): 146.67 at 16:9, 104.00 at 16:10, 91.28 at the M1 Pro's
+Screen (1.547); 4:3 stays 0 (the Xbox layout). Objects at the centre (countdown, messages, menus) never move. Applied at
+build and live with Picture / Wide view.
+
+**Evidence** (same race place, before = title offset, after = port's): shots `hud-{43,169,scr,1610}-{a-title,b-port}.png`.
+At 16:9 the minimap's left edge sits at about 3.5 % of the width and the speedometer's right edge 4.3 % from the
+right; nothing is cut at 16:9, 16:10 or Screen. 4:3: the two binaries' pictures differ in 0.15 % of pixels (the same
+layout). Step logs before/after identical at every shape (about 2,370 race steps each), and hud-before vs hud-after1
+identical over 2,534 steps.
+
+**Choice to make** (not a row yet): the 40 could be a "HUD position: Game's own / Edges" choice; proposed to the owner.
+
+### 29.3 Start countdown not paused by the settings menu (settings audit)
+
+**Cause** (proven). The pause decision treated the race as "not started" while the scripted-camera words
+`[0x38DBB0]` were set. Those words stay set from the race intro through the countdown to about 3 s after the green
+light (race step 0 to about 419 on the test grid; the green light is at about 330), so a menu opened in that window sent
+no Start (run cd-menu: `not driving (flow 6, race clock 0, not started)`, race identical to the run without the menu).
+
+**Game facts** (tested with the pad only):
+- Start in the countdown (race step 270) opens the title's Pause menu ("Resume Race"); the random state and all cars
+  stop at step 273 and stay (run cd-start, up to step 1000).
+- Paused at 270 and resumed with A at 450, the race goes on exactly as the race without a pause, shifted by 180 steps
+  (run cd-resume: 1,337 states in a row identical to cd-base).
+- Start in the intro's fly-by (steps 40 and 150) is ignored: the race is identical to cd-base (cd-s40, cd-s150).
+
+**Fix** (`nfsu2_host.c`). Start is sent whenever the world clock runs in a race, and while the scripted-camera words are
+set a press the title did not take is sent again (every 33 steps) for as long as the menu stays open. Run fix-intro:
+menu at step 40, five presses ignored during the fly-by, the sixth taken (`the game is paused (race clock stopped at
+276)`); run fix-cd: menu at 270, paused at once. Shot: `pause-countdown-before-r400-after-r450.png`
+(before: the race started behind the menu; after: the title's Pause menu).
+
+**Open.** After a pause made through the settings menu (opened by the test tool), the race resumed differs from an
+uninterrupted one from the first steps after the resume; this is the same for the driving pause that was already there
+(run fix-drive), and the pad-only pause is exact, so it comes from the pad input around the menu, not from the pause.
+Not traced further. Not tested: Career races, drag and drift starts, a menu opened during the loading screen.
+
+### 29.4 Lines across the road ahead of the car (shots 2-14)
+
+**Seen.** A straight edge across road and pavement at about the car roof's height, darker on the near side, in our
+seeded runs too (race step 3600). In consecutive shots (steps 3570 to 3610) it moves with
+the street-light pools of the world, not with the screen.
+
+**Ruled out by test** (same race step, the edge stays; images otherwise equal): Z-cull off, pixel Z clamp off, mip
+chains off, bloom + AO + motion blur off, 16x filtering off with FXAA off, Detail Distance Original (all these runs).
+Blanking the 320x240 road-reflection target changes 0.19 % of the picture (the reflection is not what draws the
+road's light). **Cause not found**; not compared with 0.1.5 at the same place (0.1.5 cannot replay the seeded race).
+Next step: a draw-by-draw capture of the frame at step 3600.
+
+### 29.5 Spinners show no tyres (shots 15-16)
+
+**Seen** (recording 25:36 to 25:46 and 26:10 to 26:26): Car Specialties > Spinners on the 240SX: an empty item row, the
+name `HATCHBACK02 TI` (the start of the game's internal part name `HATCHBACK02 TIRE`, found in the disc's car data),
+Visual Rating 0.00, and the car without tyres; leaving the category brings the wheels back. **Not reproduced**: it
+needs a Career save with a car at the shop, which the test tools cannot reach yet; not compared with 0.1.5. Whether the
+game shows this for a car with stock rims (spinners fit aftermarket rims) is not proven.
+
+### 29.6 Detail Distance "no difference"
+
+The owner changed it during the session (6x, 8x, then Original). Runs det1 (Original) and det8 (8x), 14 shots each from
+step 300 to 4200: step logs identical over 4,447 steps; the pictures differ in at most 0.14 % of pixels; the visible
+change is on cars (traffic and opponents keep their detailed model farther away: step 900, a box truck and an opponent,
+`detail-r900-pair.png`). No scenery change was visible in these 14 shots. So the setting works, but on
+this circuit what it changes is small; the README's known issue stands.
+
+### 29.7 The race at another window size (found while proving 29.2)
+
+Runs at Picture Screen in the default (display-sized) window started the race one game step later on the game clock
+(`+134` at race step 0), and a traffic car then differs from step 201. The same shape in a 1280x800 window, and 16:9,
+16:10, 1.5 and 1.7, are identical to 4:3. So it is not the picture shape; the race start's phase depends on something of
+the large window (load timing). Not fixed; left for the step-lock work (section 19).
+
+### 29.8 Other things seen in the recording
+
+| Time | What | Note |
+|---|---|---|
+| 0:40 | installer: "This is a Xbox disc, but not NFS Underground 2" | the owner dropped another disc first; correct |
+| 6:40 to 7:20 | the race at Picture 4:3 | fine |
+| 8:20 to 9:10 | HUD in the middle at 16:9 | 29.1, fixed |
+| throughout | FPS counter 30/33 or 60/17; 53, 56, 57 for a moment at screen changes and 47-58 while loading | no stutter in a race seen |
+| 25:36 to 26:26 | Spinners without tyres | 29.5 |
+| 28:20 | macOS screenshot tool over the game | the owner's, not the game |
+
+No flicker, missing geometry, wrong colours or cut menus were seen at one frame every 10 s, nor in the dense passes
+(the 4:3 and 16:9 races, the circuit race of shots 7-14, the shops).
 
 ## Performance
 
