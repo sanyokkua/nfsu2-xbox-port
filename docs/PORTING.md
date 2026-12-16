@@ -1,19 +1,112 @@
 # How the port was made
 
-A log of the steps, the decisions and what went wrong, for the next port (NFS Underground 1 uses the same layout).
+A log of the steps, the decisions and what went wrong, for the next port. The sibling NFS Underground port
+([nfsu-xbox-port](https://github.com/sanyokkua/nfsu-xbox-port), its `docs/PORTING.md`) shares the engine since 0.2.0;
+this file says what is NFSU2's own.
+
+**How to read it.** The next three sections are the 0.2.0 summary: the migration, the licence blockers and the pinned
+sources. Sections 1 to 16 and "Pitfalls" are the 0.1.x record (2026-11-19 to 2026-11-28): the nfsu2-ios host and renderer,
+NFSU2Deadware's patches, the bash installer and the old overlay they describe were replaced in 0.2.0; each is marked
+**History** where it no longer applies. Sections 17 on are the 0.2.0 work. Guest addresses are those of the NTSC-U
+`default.xbe`. The research behind the 0.2.0 sections, with every address and how it was found, is in
+[research/](research/).
+
+## Migration to kit principles (0.2.0)
+
+**Cause.** The porting kit settled three principles after the first ports (porting kit, `docs/principles.md` and
+`docs/migration.md`): the **kit's installer** instead of a port-made bash installer, the **kit's settings overlay**
+instead of a port-made menu, and **own code**: no code from other ports. This repo had all three problems: `engine/` was
+nfsu2-ios's tree (nfsu2-sw plus an Apple host and Metal renderer, neither with a license file) with NFSU2Deadware's 24
+patches; the game's hand-written overrides were nfsu2-sw's `recomp_manual.c`; the installer was a bash script and the menu
+a Dear ImGui widget written for this port; and the game's step followed the Mac's frame time, so the physics changed with
+the frame rate (60 fps was the default, 120 an option).
+
+**Fix.** The sibling NFS Underground port had already done the same migration (0.2.0, 2026-12-15): its engine, renderer,
+Mac host, guest kernel, USB pad and executor were written again as its own code, and it took the kit's installer and
+overlay. So for NFSU2 (branch `migrate/kit-0.2.0`):
+
+1. **Transplant** (`ee454cb`, 2026-12-15): the tree of `nfsu-xbox-port` `e5b7d5d` (runtime, lifter, Metal renderer, Mac
+   host, kit overlay and installer, tools, tests) replaced everything that came from nfsu2-sw, nfsu2-ios and NFSU2Deadware,
+   renamed nfsu1 -> nfsu2. The game layer kept only NFSU1's pure logic and options file; the hooks, host helpers and step
+   lock started as stubs. The old patch records (`docs/upstream-patches/`) and the PAL seed list left the tree.
+2. **Clean-room game layer.** Facts about the game were collected first, as fact sheets of the title's own addresses and
+   behaviour (the research in [research/](research/), and sheets kept outside the repository). A writer who had not read
+   the old code wrote `engine/src/nfsu2_*` from those sheets and NFSU1's own design. Every addition is in a section below.
+3. **Gate.** Each package passed a name gate: a blocklist of identifiers and strings of the old code, kept outside the
+   repository, grep'd over the new files (two local names it flagged were renamed, `ea8f724`, `4afafe7`).
+4. **Structure review** (2026-12-16, at `112f3ec`): an independent reviewer read the old code (`master` `c620322`) and the
+   new, and measured 6-gram containment with the generic runtime's 6-grams left out (rare-6-gram containment).
+
+| Part | What | Section |
+|---|---|---|
+| Lifter | NFSU1's lifter, two new seeds, one reviewed misdecode | [18](#18-lifter-and-stubs-2026-12-15) |
+| Game clock | the Xbox's step lock, the 60 fps tweak, 120 dropped | [19](#19-game-clock-xbox-step-lock-2026-12-15) |
+| Determinism | proof tools; extras proof-only | [20](#20-determinism-2026-12-15-to-2026-12-16) |
+| Pause | the menu pauses a driven race | [21](#21-pause-the-settings-menu-pauses-a-race-2026-12-15) |
+| Picture | 4:3, 16:9, Screen; Wide view (Hor+) | [22](#22-picture-shape-and-wide-view-2026-12-15) |
+| Detail Distance | scenery size test and car LOD tables | [23](#23-detail-distance-2026-12-15) |
+| Settings menu | the kit's overlay, every row live | [24](#24-every-setting-live-2026-12-16), [settings-audit.md](settings-audit.md) |
+| Drawing | Motion Blur, Car Reflections Every frame | [17](#17-motion-blur-and-car-reflections-on-the-new-renderer-2026-12-16) |
+| Movies, volumes, Options rows | hold-A skip, volumes kept, Options > Video rows | [25](#25-movies-and-the-hold-a-skip-2026-12-16), [26](#26-volumes-kept-between-runs-2026-12-16), [27](#27-the-games-options--video-rows-2026-12-16) |
+| Installer | the kit's installer end to end, the 0.1.5 update | [28](#28-installer-end-to-end-2026-12-16), [../installer/README.md](../installer/README.md) |
+| Performance | the bench ladder | [Performance](#performance) |
+
+**Evidence.** Per section. The common method: a throwaway `HOME` and an APFS clone of the game per run, one game at a time
+on the Mac; the proof route of [research/step-lock-30.md](research/step-lock-30.md) section 6 (Quick Race, Circuit,
+Resort Loop, Peugeot 206, `NFSU2_SEED=1234ABCD`, the same `NFSU2_PAD_STEPS`), step logs compared field by field for all
+16 cars, the clocks and the random state; pictures at fixed race steps (`NFSU2_SHOTS`); unit tests in `engine/tests` for
+every pure decision.
+
+Structure review result:
+- No fresh file is a translation of the old code. Rare-6-gram containment per fresh file against the whole old corpus:
+  0.12 to 0.39, against 0.15 to 0.46 for independent code measured the same way (NFSU1's fresh files, generic runtime
+  files). One file is higher, `nfsu2_main.c` (0.69): it is NFSU1's own `main` renamed (1.000 against NFSU1). The installer
+  files: 0.00 to 0.29.
+- Functions above the noise line are NFSU1's own code with names changed, xboxrecomp's MIT new-game template (the
+  `recomp_*` callbacks), or follow the title's own call sequence as the fact sheet gives it.
+- **Medium:** the Options > Video rows told the port's rows apart by private copies of a row's method table, the old
+  author's design carried over by the fact sheet. Rewritten by a fresh writer: the rows keep the title's own table and are
+  told apart by their address (`0e26f87`, section 27).
+- **Low:** fake return addresses in guest calls (now the padding address, `718e679`: no called function reads its return
+  address), three log strings and two comment phrases that had come word for word through the sheet (reworded, `768551f`,
+  `e81ca31`).
+
+**Not proven:** that the gates (names and 6-grams) catch every kind of copying; a play test by a person on 0.2.0; Career
+beyond the first free roam.
+
+## GPL and licence blockers
+
+What stops this project from being cleanly under one licence, as of 2026-12-16. Nothing here is a legal opinion.
+
+| Item | Where | Licence | State |
+|---|---|---|---|
+| nfsu1-sw by antoxa2584x: the lifter fixes (`engine/xboxrecomp/tools/disasm`, e.g. the D3D-immediate and jcc-target rules), and the runtime fixes that remain in `engine/xboxrecomp` | `engine/xboxrecomp` (through NFSU1, from nfsu1-sw `d597e08f`) | **none upstream** (no license file) | **blocker.** Used with credit under this project's GPL-3.0-or-later; the author has not granted that. Fix: ask the author, or write the parts again. The hooks, the guest kernel and timing code are already ours (NFSU1's and this port's) |
+| nfsu2-ios by myUdav4iik: generic engine changes in `engine/xboxrecomp`, as far as they remain in NFSU1's tree | `engine/xboxrecomp` | **none upstream** | **blocker**, size unmeasured (see NFSU1's `docs/PORTING.md`, same table). Its Apple host and Metal renderer are gone from this repo |
+| nfsu2-sw by antoxa2584x: `recomp_manual.c`, the seeds' notes, the movie decoder and Options rows of 0.1.x | none left | none upstream | removed in 0.2.0; the 289 seed addresses of 0.1.x stay as facts about the disc (where the functions start), with this project's notes |
+| xemu's MCPX audio (the APU) and its type shim in xboxrecomp | `engine/xboxrecomp/src/apu` | **LGPL-2.1-or-later** | not a blocker for GPL-3.0-or-later, but it must stay relinkable: the installer ships it as object files and links it on the player's Mac (`LICENSES/LGPL-2.1-xemu.txt`) |
+| cherepavel's nfsu1-android (ideas behind runtime fixes in NFSU1's `engine/xboxrecomp`: the flip-retire read, the KeSetTimer race, the interrupt-hold guard, PulseEvent) | ideas only | GPL-3.0-or-later | no code taken; written from behaviour descriptions. Keep it that way |
+| NFSU2Deadware by LeoDeadware | none left | MIT | removed (patches, kit builder ideas rewritten); `LICENSES/MIT-NFSU2Deadware.txt` removed; thanked in the README |
+| SpeedBreaker by project(u) | none left | GPL-3.0-or-later | the 0.1.x menu followed its design; the kit's overlay replaced it. No credit row needed |
+| sp00nz's xboxrecomp | `engine/xboxrecomp` | MIT | fine; keep the headers |
+| reUndr-ps5 (disc check idea), Dear ImGui, Roboto, Capstone, SDL, sdl2-compat | see `THIRD_PARTY_NOTICES.md` | MIT, MIT, Apache-2.0, BSD-3-Clause, Zlib | fine |
+
+To make the whole tree MIT (as the kit's principle wants), the two "none upstream" blockers must be cleared first; xemu's
+LGPL part stays separate either way.
 
 ## Sources (pinned)
 
 | What | Where | Pin |
 |---|---|---|
-| Base | [myUdav4iik/nfsu2-ios](https://github.com/myUdav4iik/nfsu2-ios), branch `ios` | `85d2cbf` (= nfsu2-sw v0.5.13 + Apple host + `nv2a_metal`); newest on 2026-11-19 |
-| Engine patches | [LeoDeadware/NFSU2Deadware](https://github.com/LeoDeadware/NFSU2Deadware) `patches/` | its 26 patches for `85d2cbf` |
-| Disc | Xbox USA, `default.xbe` SHA-1 `428b5a70b9400f19cc5be7679db6c72a6f80a1c9`, 4,038,656 bytes, title `0x4541005A` | |
+| 0.2.0 engine, overlay, installer and tools | [sanyokkua/nfsu-xbox-port](https://github.com/sanyokkua/nfsu-xbox-port) | `e5b7d5d` (0.2.0) |
+| Through it: the lifter and runtime fixes that remain | [antoxa2584x/nfsu1-sw](https://github.com/antoxa2584x/nfsu1-sw) | `d597e08f` (v0.4.0; a fork of nfsu2-sw) |
+| Through it: generic engine changes, as far as they remain | [myUdav4iik/nfsu2-ios](https://github.com/myUdav4iik/nfsu2-ios), branch `ios` | `85d2cbf` |
+| 0.1.x base (**history**: removed in 0.2.0) | nfsu2-ios `85d2cbf` (= nfsu2-sw v0.5.13 + Apple host + `nv2a_metal`) | |
+| 0.1.x engine patches (**history**: removed in 0.2.0) | [LeoDeadware/NFSU2Deadware](https://github.com/LeoDeadware/NFSU2Deadware) `patches/` | its 26 patches for `85d2cbf` |
+| Disc | Xbox USA, `default.xbe` SHA-1 `428b5a70b9400f19cc5be7679db6c72a6f80a1c9`, 4,038,656 bytes, title `0x4541005A` | section digests in `mac/xbe_check.py` |
 
-At first `tools/fetch.sh` cloned the base and `git am`ed `patches/`; since the overlay work the patched tree is in the
-repository as `engine/` (section 5), the patches kept in `docs/upstream-patches/` as the record.
+## 1. A clean patch set (history)
 
-## 1. A clean patch set
+**History:** none of these patches is in the tree since 0.2.0 (see "Migration").
 
 "Clean" = only the disc's assets; engine improvements are welcome. Of NFSU2Deadware's 26 patches:
 
@@ -26,7 +119,9 @@ repository as `engine/` (section 5), the patches kept in `docs/upstream-patches/
 `git am --3way --exclude=src/apple/apple_textures.m` for 0005 and 0010 applied all 24 without conflicts; the result was
 exported with `git format-patch` as `patches/0001-0024`. Ours: 0025 (Settings window), 0026 (player folder).
 
-## 2. Lift, build, boot
+## 2. Lift, build, boot (0.1.x)
+
+Since 0.2.0 the lift is NFSU1's lifter (section 18) and the frame dump and smoke gate are NFSU1's tools; the rest below is the 0.1.x record.
 
 - Disc: `extract-xiso -x <iso> -d game` ignored `-d` (it made a folder named after the ISO): rename it to `game/extracted`.
 - Lift: `upstream/tools/regen.sh` with a venv's capstone 5.0.7 (`capstone<6`): 2 min 23 s, 83 C files, 129 MB.
@@ -38,7 +133,9 @@ exported with `git format-patch` as `patches/0001-0024`. Ours: 0025 (Settings wi
 - **Gate:** `tools/smoke.sh` runs the game for 75 s in a throwaway HOME on an APFS clone of the disc
   (`RECOMP_PAD_PRESS=0x10,2500,200` = START every 2.5 s), and checks the smoke timer's clean exit and a non-black last frame.
 
-## 3. Settings and the player folder (patches 0025, 0026)
+## 3. Settings and the player folder (patches 0025, 0026) (history)
+
+**History:** the Settings window is replaced by the kit's overlay (section 24); the player folder idea stays, in NFSU1's `apple_player.c`.
 
 - NFSU2Deadware set its options in a launcher window before the game (JXA) and passed them as environment variables. Here they
   are a **Settings window inside the game** (Cmd+,), the same window and `settings.ini` as the NFS Underground 1 port, so all the
@@ -47,7 +144,9 @@ exported with `git format-patch` as `patches/0001-0024`. Ours: 0025 (Settings wi
 - The app needs no launcher: `apple_player.c` sets `NFSU2_GAME_DIR`, `XDG_DATA_HOME`, `XDG_CACHE_HOME`, the working directory and
   the log when `NFSU2_GAME_DIR` isn't set. The game writes its saves (`UDATA/`) in the game folder.
 
-## 4. The installer (the HP2 model)
+## 4. The installer (the HP2 model) (history)
+
+**History:** replaced by the kit's installer (section 28). The DMG check and the "build on the player's Mac" model stay.
 
 The DMG holds no game code: the installer imports the disc, lifts `default.xbe` and compiles it on the player's Mac.
 
@@ -66,14 +165,18 @@ The DMG holds no game code: the installer imports the disc, lifts `default.xbe` 
   player folder. DMG 4.6 MB. Proven negative: a DMG with 1.2 MB of `default.xbe` (19 windows)
   and a lifted chunk renamed `notes.txt` (398 names) fails.
 
-## 5. A self-contained repository
+## 5. A self-contained repository (0.1.x)
+
+Still true: the port builds from this repository alone. Since 0.2.0 `engine/` is NFSU1's tree, not nfsu2-ios's, and `docs/upstream-patches/` is gone.
 
 The port must build from this repository alone (the user's rule for all the ports): `git archive` of the patched tree went into
 `engine/` (535 files, 10 MB; its `CLAUDE.md` moved to `engine/docs/NFSU2_IOS_AGENT_NOTES.md` so it doesn't instruct agents
 working here), `patches/` to `docs/upstream-patches/` with a README, `tools/fetch.sh` removed. `engine/gen/` (the lift) is
 ignored. `publish_check.sh` allows one file it would flag: xboxrecomp's 4 KB synthetic `conformance/test.xbe` (its `mkxbe.py`).
 
-## 6. The settings menu (overlay)
+## 6. The settings menu (overlay) (history)
+
+**History:** replaced by the kit's overlay (`overlay/`, section 24).
 
 Modelled on SpeedBreaker's (`runtime/ui/settings_menu.cpp`, Dear ImGui over Vulkan): written anew for this engine in
 `engine/src/overlay/` so every port can take it.
@@ -98,6 +201,8 @@ Modelled on SpeedBreaker's (`runtime/ui/settings_menu.cpp`, Dear ImGui over Vulk
   page, a live change saved to `settings.ini`, the "restart" mark, the Quit prompt.
 
 ## 7. Lifter: x87 80-bit operands (2026-11-23)
+
+**Sections 7 to 15** are fixes to the 0.1.x engine. NFSU1's engine, used since 0.2.0, took the same fixes in its own 0.1.x (its `docs/PORTING.md` 3b to 3e) and then rewrote the renderer, kernel and executor; the seeds of section 9 stay (section 18). The file and function names below are those of the 0.1.x tree.
 
 From the Harry Potter Chamber of Secrets port: `fld xword ptr [m80]` was lifted as a 4-byte float (`fp_push(MEMF(..)); /* fld */`)
 and `fstp m80` as a no-op. The C runtime's asin/acos load π/2 that way for |x| = 1 and got ≈ 0 (in CoS the player's heading came
@@ -230,6 +335,8 @@ Smoke OK after the build (75 s). The route logs had no "texgen ... not generated
 
 ## Pitfalls (each cost a run)
 
+From the 0.1.x work; the shell, pipe and stub-count lessons still hold.
+
 - **zsh doesn't split `$VAR` into words:** `AM="git am -q"; $AM p` is "command not found". Use a function.
 - **regen.sh `cd`s into the toolkit:** relative paths given to it break; `build_game.sh` makes every argument absolute.
 - **`env -i PATH=/usr/bin:/bin` has no `/usr/sbin`:** `sysctl` (the job count) was missing, `xargs -P ""` compiled nothing.
@@ -271,7 +378,9 @@ SET_CLIP_MIN/MAX is always 0..zmax, so these are no-ops for NFSU2 as played; the
 - Verified: `tools/smoke.sh` OK, the boot movies and the front end (profile dialog) render; the DMG checks and a clean
   install as in the release checklist.
 
-## 16. Overlay audit (2026-11-28)
+## 16. Overlay audit (2026-11-28) (history)
+
+**History:** the 0.1.x menu; the 0.2.0 rows are proven in [settings-audit.md](settings-audit.md).
 
 Every row the menu shows (16), on the dev build (M1 Pro, 4x scale, a 2560x1440 window), in a throwaway HOME. The game
 was driven by `RECOMP_PAD_SCRIPT` to a standing Quick Race (START x8, then A every 2.5 s from 21 s: profile No, Quick
@@ -369,3 +478,291 @@ one run each, so differences under about 0.3 ms are within the window spread):
 Not proven: the title's exact speed-to-weight rule (only the observed weights above); how the blur
 looks on an Xbox (no capture); the 0.1.5 build at speed (its scripted run never passed 55 mph without the step-keyed
 pad); the reflection's smoother motion with Every frame is seen only as fresher faces in stills, not judged in motion.
+
+## 18. Lifter and stubs (2026-12-15)
+
+**Cause.** The transplant brought NFSU1's lifter (xboxrecomp's, with nfsu1-sw's and NFSU1's fixes: the x87 80-bit
+operands, the data-call-target prune, the stub check). It cuts and seeds functions a little differently from the 0.1.x
+lifter, so the 0.1.x seed list (289 starts) had to be checked again on this disc.
+
+**Fix.** `tools/stubcheck.py` after a full lift found two stubs that are real code; both are seeded in
+`engine/config/seed_functions.json` ("Stub check round 6"): `0x00150106` (a real instruction start the lifter gave an
+empty body) and `0x00257291` (a setter after a byte table; the lifter had decoded the table into it). The jump into the
+middle of that table, `0x00257295`, stays a stub: it is a misdecode, and stubcheck lists it as a reviewed table entry.
+The PAL seed list went (only the NTSC-U disc is supported).
+
+Hand-written replacements and wrappers for places a straight translation does not work (`engine/src/nfsu2_hooks.c`,
+written from facts about the title):
+- the C runtime's `memmove`, linked twice (`sub_002A7EE0`, `sub_002A9450`): both jump through a table by a register value
+  for overlaps and tails, a jump the translation cannot follow; replaced with one native `memmove`;
+- the D3D fence wait (`sub_002E8F20`): hands the semaphore to the pushbuffer executor;
+- the vblank and PGRAPH handlers (`sub_002F1D80`, `sub_002F22F0`): run at a raised IRQL, as on the Xbox where they never
+  interleave (the retired-flip count at `+0x1BC` is read only after raising); the PGRAPH handler also gives the step lock
+  each flip's interval;
+- the stream reader (`sub_00072F90`): answers "no data" until the stream thread has written the request's buffer
+  descriptor (a pure decision, `nfsu2_stream_not_ready`, with unit tests);
+- the DirectSound command post (`sub_0032EB65`): the word the DSP would clear is handed to the runtime;
+- the AC'97 channel reset (`sub_0033518D`): the reset completes at once (the original spins on a copy of a register).
+
+**Evidence.** Lift and build: 19,941 functions translated (the installer's own run, 2026-12-16); stubcheck 0 real code;
+`ctest` passed at the transplant (23/23). `tools/smoke.sh` runs 75 s to a clean exit; with the
+hooks the game boots to its menus and races (all later sections).
+
+## 19. Game clock: Xbox step lock (2026-12-15)
+
+**Cause.** The main loop `sub_0018A8C0` measures each iteration with the CPU counter and passes it to the step
+`sub_001890C0(dt)` (ticks of 1/3600 s, a carry against a 1/4000 s game clock, a floor of 1/60 s, 1/30 s during camera
+sequences, a cap of 50 ms). So the physics step followed the Mac: different from run to run and with every hitch, and at
+60 fps half as long. On the Xbox a race flips every 2 NTSC vblanks, so its steps get `1001/30000` s: 120 or 121 ticks
+(mean 120.4666). Details: [research/step-lock-30.md](research/step-lock-30.md) sections 1 and 2.
+
+**Fix** (`engine/src/nfsu2_steplock.c`, pure rules in `nfsu2_logic.c` `nfsu2_lock_*`, hooks in `nfsu2_hooks.c`):
+- Default (the original game): every main-loop step gets the title's own flip interval in NTSC vblanks (`2 x 1001/60000`
+  s in a race, `1001/60000` in the front end); the title's own code computes ticks, carry and clocks. Flips are paced to
+  the vblanks the steps owe: a picture due or late flips at the next vblank, otherwise at the title's interval; more than
+  4 steps behind is given up and logged (a pause, never a burst). Entering a race the carry `[0x4289BC]` and the 60 Hz
+  remainder `[0x4289B8]` are zeroed, so every race starts in the same phase.
+- Step clock (on with the lock; `NFSU2_STEP_CLOCK=0` off): in a race, on the step thread, the counter read that feeds race
+  state (the collision support search's visit tag, return `0x1BA1C7`) and the car sound objects' "ms since the last
+  update" (`0x6D940`) read a counter driven by the steps; every other reader keeps the real counter (the list:
+  research/step-lock-30.md section 3).
+- Tweak **60 fps** (`NFSU2_FPS60=1`, off, "changes game"): one NTSC vblank per step, which the title rounds to exactly
+  60 ticks; during the race intro (floor 1/30) two vblanks per step, or the intro would play at double speed. Changed
+  during a race it starts with the next race.
+- **120 fps is not offered**: with the title's floor of 1/60 s, 120 steps a second are 120 steps of 60 ticks, the game at
+  twice its speed. Lowering the floor means writing the title's state at every camera sequence and leaves the 60 Hz counter
+  at twice its rate (research/step-lock-60.md section 3).
+- Settings: no Frame Rate row; `fps` / `NFSU2_FPS_CAP` lines are dropped on update, so an old 60 does not turn the tweak on.
+
+**Evidence** (M1 Pro; the proof route; logs compared field by field: flow, race step, ticks, step, game clock, 60 Hz
+counter, floor, random state, all 16 cars' 12 words):
+- In every race step of every run the title's ticks equal the replay of the Xbox sequence (first checked over 23,459
+  race steps in five runs).
+- Rates from race step 300: 30.000 steps a second, flips 0 late and 0 dropped; the simulation runs at 1.0039 x wall time
+  on the Mac's 60.00 Hz vblank (the Xbox, 59.94 Hz: 1.0029 x).
+- 60 against 30 (same seed, same input mapped to sim time): wall speed 0.39 % slower; every car identical through the
+  intro and on the grid up to race step 200; the one AI car that hit nobody in either run reaches 100 km/h 2.6 % later
+  (8.341 s against 8.131 s) and drives its first lap 0.46 % faster (144.76 s against 145.43 s). The race then diverges
+  completely after the first contact (about 14.5 s in), which measures chaos, not a physics bias
+  (research/step-lock-60.md section 2a).
+- Determinism: section 20.
+
+**Not proven.** That a real Xbox never misses a vblank in a race (inferred); the PAL branch; the direct `rdtsc` sites in
+libraries (not probed); a straight-line test of 60 against 30 free of traffic (top speed, braking); Career races.
+
+## 20. Determinism (2026-12-15 to 2026-12-16)
+
+**Cause.** With the step lock the ticks were the Xbox's, but two runs with the same input still differed: the opponents
+and grid are drawn from a random state seeded once at boot from the CPU counter; the race load waited a host-dependent
+number of steps; and the sound code (and one car-render particle emitter) draws from the game's one random state on its
+own host-timed clocks. Details: research/step-lock-30.md sections 4 and 6.
+
+**Fix.** The proof tool `NFSU2_SEED=<hex>` turns on, for proof runs only:
+- the seed, set when the opponents are picked (`sub_0014AED0`) and at the race setup (`sub_001FA720`, load stage 6);
+- a fixed race start: at the setup the game clock `[0x428A20]` = `0x100000`, the 60 Hz counter `[0x3A4C58]` = `0x4000`,
+  the carry and remainder 0, and the first step after it waits `NFSU2_LOAD_WAIT` ms (3000) on the host, so the race starts
+  at the same step after the setup in every run;
+- a presentation random state (`NFSU2_SOUND_RNG`): draws from the sound code (`0x66000`-`0x95FFF`) and the particle
+  emitter (`0x20324E`, `0x20325B`) use a state of their own.
+
+**Owner's decision (2026-12-16): these extras stay proof-only.** Players run the title's own code: their race seed comes
+from the boot counter, so every race differs anyway; the proofs show that the port's settings and the Mac's speed leave a
+race unchanged.
+
+**Evidence** (proof route, 300 s runs, compared from the setup):
+
+| Pair | Compared | Result |
+|---|---|---|
+| two runs, 30 lock, 1x | race steps 0-7,553 (7,622 steps from the setup) | **identical**, every field, all 16 cars |
+| 1x against a run with `NFSU2_STALL=2000:250` | race steps 0-7,552 | **identical** |
+| 1x against 4x (`scale=400`) | race steps 0-7,552 | **identical** |
+| two runs, 60 fps mode | race steps 0-15,080 | **identical** |
+| Motion Blur On / Off, Car Reflections On / Every frame, 1x and 4x | a lap (section 17) | **identical** |
+
+Every racer finished at least one lap inside the compared range. The stall's step took 285 ms on the host; the guest's
+vblank count did not move during it, so the lock saw no debt.
+
+**Not proven.** The cause of the particle emitter's host-dependent draw count (its inputs read as deterministic; handled,
+not explained); other tracks, modes, weather; whether the absolute game clock changes a race without the fixed start; a
+stall that the vblank source does see.
+
+## 21. Pause: the settings menu pauses a race (2026-12-15)
+
+**Cause.** The kit's overlay should not let a race run on behind it. NFSU2 has no race timer that reads 0 before the
+green light (a search of guest memory found only the world clock), so NFSU1's "race clock" rule needed NFSU2's facts.
+
+**Fix** (`nfsu2_host.c`, `nfsu2_pause_pad_state`; NFSU1's pure decision `nfsu2_pause_read` unchanged): after each
+successful `XInputGetState` (`sub_00337EEC`, its only caller the title's pad poll), once per game step (`[0x4289C0]`):
+race clock = the world step count `[0x3A4C74]` when the flow `[0x428E34]` is 6 (racing) and the race intro word
+`[0x38DBB0]` is 0, else 0. "Driving" = the clock moved since the last step. On "press" Start is OR-ed into the pad state
+and the packet number changed, so the title opens its own pause menu, which freezes the world clock. NFSU1's timer
+watchdog is not ported: no code in this XBE references its timer word, and the pause worked in every run without it.
+
+**Evidence** (run world-r3, the overlay opened by a request file):
+- opened during the intro: `not driving (flow 6, race clock 0, not started)`, no Start;
+- opened while driving: `Start sent`, then `the game is paused (race clock stopped at 929)`; the title's Pause menu
+  ("Resume Race") is on screen after the overlay closed;
+- opened again in the title's pause: `stopped: paused or finished`, no second Start;
+- sent and taken twice more in the same run.
+
+**Not proven.** The results screen, split screen, Career races; a race without an intro sequence (if any) would count as
+driving from the load, and the menu in its countdown would send Start (the title's pause accepts it); that NFSU2 never
+loses a timer firing.
+
+## 22. Picture shape and Wide view (2026-12-15)
+
+**Cause.** 0.1.x cut the 16:9 picture to 16:10 (and cut the movies), so the HUD and menus lost their edges. The title has
+its own widescreen mode, read once at device creation: the projection's vertical ratio 0.5625 instead of 0.75, the 2D
+drawn 853 wide and squeezed into 640, and the HUD's side objects moved 106.67 out. Measured: **the title's own 16:9 is
+Vert-** (the 4:3 horizontal angle, less height). Addresses: [research/world-facts.md](research/world-facts.md), R7.
+
+**Fix** (`nfsu2_hooks.c`, read every frame from `xbox_video_aspect()`, the Picture row):
+- 4:3: the title's own 4:3; 16:9: the title's own 16:9, nothing changed; Screen (the display's shape, up to 16:9): the
+  title's rules with this shape's numbers (projection ratio, 2D width `[0x3996AC]`, loading-screen scale `[0x35CA44]`, HUD
+  offset 320 x (shape x 3/4 - 1));
+- live: HUD packages already built are moved again by the difference through the title's own `sub_0013A3C0`;
+- **Wide view** (`NFSU2_WIDE_VIEW`): Game's own (Vert-) or **Hor+** (the default, the owner's choice): the view camera's
+  angle word is scaled by shape x 3/4 for the projection, so the vertical angle is the 4:3 one at every shape; the car
+  LOD focal length widens with it;
+- the 16:10 crop and the movie crop are gone.
+
+**Evidence** (projection words, player view, camera settled on the Resort Loop grid):
+
+| Run | Picture | m00 | m11 |
+|---|---|---|---|
+| device made 4:3, the true original | 4:3 | `3F9C3E41` (1.220650) | `BFC95D4C` (-1.573160) |
+| widescreen device, Picture 4:3 | 4:3 | `3F9C3E41` | `BFC95D4C` |
+| Picture 16:9 (the title's own) | 1.778 | `3F9C3E41` | `C00D8400` (-2.211182) |
+| Picture Screen (1728x1117 display) | 1.547 | `3F9C3E41` | `BFF114C2` (-1.883446) |
+| Hor+ at 16:9 | 1.778 | 0.915469 (ideal 0.915488) | `BFC95D4C` |
+
+4:3 equals the true original bit for bit. Frames at the same paused place: the title's pause panel keeps its proportions
+at every shape, nothing is cut at the sides. Driving: minimap, speedometer and lap panel inside the picture at every shape;
+the shape changed mid-race and the HUD followed (`HUD package HUD_SingleRace.fng on screen: moved by -106.67 more`). A
+first Hor+ scaled the angle instead of its tangent (16 % too wide); fixed (`nfsu2_hor_plus_word`, unit-tested).
+
+**Not proven.** Screen at 1.6 (16:10) and wider than 16:9; front end, loading screens and movies at Screen by frame; split
+screen; under Hor+ the culling at the edges while driving, and cut scenes. One place (Resort Loop start).
+
+## 23. Detail Distance (2026-12-15)
+
+**Cause.** The game swaps scenery and cars to simpler models, or hides small things, by their size in 640-wide pixels;
+at a Mac's resolution the swaps show close to the camera.
+
+**Fix** (`nfsu2_hooks.c`, NFSU1's design): `nfsu2_detail_distance` (1, 2, 4, 6, 8) read every frame. Scenery: the
+wrapper of `sub_001C6900` (an object's size; its only caller is the drawer) multiplies the size by the factor, so each
+model and cut-off holds that many times as far. Cars: the nine LOD table floats at `0x35EBA4`, `0x35EBB4`, `0x35EBC4` are
+divided by the factor (checked against the original values first; Original writes them back bit-exact).
+
+**Evidence** (Resort Loop grid, the title's pause up, x1 -> x8 -> x1 on the row): `[lod]` lines per 60 frames: at x8
+about 39,000 more scenery sizes pass the highest cut-off; back at x1 the scaled sizes equal the title's own. Drawing only:
+the step logs are identical with the settings changed (section 20 covers scale and picture; <!-- AUDIT: Detail Distance
+step-log result and the default -->).
+
+**Not proven.** No frame shows a visible model swap at the places tried (the finer and coarser models look the same
+there); the scenery size's scale (A at `[object+0x80]`) was not traced to its writer.
+
+## 24. Every setting live (2026-12-16)
+
+**Cause.** In 0.1.x Frame Rate and Keyboard as Controller needed a restart, and the menu was the port's own.
+
+**Fix.** The kit's overlay (`overlay/`) with this port's table (`engine/src/overlay/nfsu2_options.cpp`): every row
+applies at once. Picture and Wide view follow every frame (section 22); Detail Distance every frame (section 23); Gamma
+and Effects reload the post settings; Motion Blur and Car Reflections switch in the renderer (section 17); Resolution
+Scale, Anti-Aliasing, Anisotropic Filtering, Square Pixels and Car Reflections are the game's Options rows
+(`nfsu2_options_game.c`); Keyboard as Controller sets the kit's key mode; 60 fps changes at once in the menus and from the
+next race during one. Defaults go back to the Xbox's own where 0.1.x had changed them: car LOD and its switching
+distances, the reflection's face schedule, Effects Off, Master Volume 100 %.
+
+**Evidence.** Per row: [settings-audit.md](settings-audit.md). <!-- AUDIT: summary of the audit (rows proven, found and fixed, open) -->
+
+## 25. Movies and the hold-A skip (2026-12-16)
+
+**Facts** ([research/hooks-rest.md](research/hooks-rest.md)). The intro movies are VP6 files the title decodes itself
+(`sub_002618F0`): on an M1 Pro 2.8 to 9.9 ms a frame mean, 29.1 to 30.4 frames a second under load, colours right. No
+FFmpeg or native colour path is needed (0.1.x had nfsu2-sw's decoder overrides).
+
+**Fix.** Hold **A** for 1.5 s to skip: while a movie plays (`[0x3FBBF4]` set and `[0x3FBBFC]` = 1) the hook sends the
+title's own "cannot play" message to the front end, as the title does when a file fails. Once per movie. The A level comes
+from the title's own pad reads, so pads, keyboard and scripts all count. `NFSU2_SKIP=0` turns it off.
+
+**Evidence.** Skipped: the EA logo, THX and FMVOpening [log]. The public notice (PSA) and the Career's first story movie
+end on a plain A press by the title's own rule, before the hold.
+
+**Not done.** No progress bar for the hold: the renderer has no hook for one.
+
+## 26. Volumes kept between runs (2026-12-16)
+
+**Cause.** The game's six volume levels live only in a profile; without one loaded every start reset them.
+
+**Fix.** The levels (block `0x406CE8`: speech, menu music, game music, effects, engine, tires) are saved in
+`nfsu2x_options.txt` as `volume_*=<0..1>` whenever a slider changes, and handed back once at start, at the first frame
+where the audio manager exists, through the title's own `sub_00076A70` as a slider does. A profile load passes the same
+point (return `0x00141262`). The installer renames the 0.1.5 lines (`menu_music` ...) to these keys.
+
+**Evidence.** A slider change saves [log]; after a restart the menu music shows 80 % as saved [shot].
+
+**Not proven.** The hand-over at a saved profile's load was not seen run (no saved profile was loaded in these runs).
+
+## 27. The game's Options > Video rows (2026-12-16)
+
+**Cause.** The title's Options > Video has only Screen Size and a colour calibration panel; 0.1.x had nfsu2-sw's extra
+rows.
+
+**Fix.** After `sub_000CE8D0` builds the screen, three rows are added the way the title builds its Gameplay rows:
+Resolution Scale (1x to 8x), Picture (4:3, 16:9, Screen) and Car Reflections (Off, On, Every frame). Their text comes
+from the title's own lookup (`sub_001105C0`) answering the port's own hashes; Off and On are the title's strings. The rows
+keep the Speedometer Units row's own method table (`0x34EFD0`); its message and refresh methods (`sub_000B5140`,
+`sub_000B51A0`) are wrapped and tell the port's rows **by their address**, kept from the build until the row's destructor
+(`sub_0012B7E0`). (A first version told them apart by private copies of the table, a design that had come through the
+fact sheet; the structure review flagged it and a fresh writer rewrote it, `0e26f87`.) Each row changes the same value as
+the settings menu. The calibration panel is hidden.
+
+**Evidence.** The rows step live in the game and the settings menu agrees; a change in the settings menu shows in the
+game's row at the next frame [shot]; leaving and opening the screen three times showed no fault; Speedometer Units still
+steps (before and after the rewrite).
+
+**Not offered.** Vibration (no rumble scale in this runtime), Anti-Aliasing, Anisotropic, Square Pixels (settings menu
+only).
+
+## 28. Installer end to end (2026-12-16)
+
+**Cause.** The kit's installer replaces the 0.1.x bash installer; it had to be filled for this game and checked from a
+real DMG, including the update from 0.1.5.
+
+**Fix** (`installer/installer.json`, `installer/probe.py`, `installer/install_steps.sh`, `mac/`): the probe reads the
+image in place (`mac/xdvdfs.py`) and checks `default.xbe` by its section digests (`mac/xbe_check.py`: title `0x4541005A`,
+14 sections); the script copies the files, translates, compiles, builds the app and swaps it in last. The 0.1.x install is
+found by `game/default.xbe` (`legacy_install`, keeping `UDATA` and `TDATA`). The update copies `game/UDATA` and `TDATA`
+to `saves/xboxrecomp/` (copy, never move, never over an existing file), renames six `settings.ini` keys, drops the frame
+rate, draw distance and blur lines and the `vibration` options line, and renames the six volume lines. Space asked:
+3,500 MB.
+
+**Evidence** (M1 Pro, throwaway HOMEs, from the mounted 0.2.0 DMG):
+- Tests: Swift 113 tests in 18 suites pass; Python 116 tests pass; the DMG check passes (5.6 MB DMG, installer app 17 MB,
+  no game code).
+- Headless install: 221 to 223 s (translate about 195 s, compile about 25 s); game data 2.5 GB, app 28 MB, peak about
+  2.9 GB on disk.
+- Stop (headless, between steps), Rebuild, Remove (keeping and deleting saves): pass; what was written is removed and the
+  saves stay unless asked.
+- Update from 0.1.5 (installed with the 0.1.5 DMG, then Rebuild): the saves copied, the settings and options mapped.
+- Four bugs found and fixed: the update screen's changelog list pushed the buttons off the window (`8f99ac0`); wrapped
+  items were cut and **bold** showed its asterisks (same); Remove with "delete my saves" left an empty folder
+  (`cdf454e`); the DMG check ended without a message when the DMG was already mounted (`9eef380`).
+
+**Not proven.** Stop in the middle of the compile step and a click-through install in the window were not driven by a
+script; loading a real 0.1.5 profile in the game after the update (the files are proven, not the in-game load).
+
+## Performance
+
+<!-- AUDIT: the bench ladder: date, binary, Mac and display, method (tools/bench.sh, warm-up and timed runs, race part only), the table (stage, fps, p50/p95/p99/max ms, stutters, GPU ms, memory), what it shows, what was not measured -->
+
+GPU time of the drawing choices (section 17; `[gpu]` command-buffer average, 13 windows of 10 s a run, one run each):
+
+| Choice | 1x | 4x |
+|---|---|---|
+| Defaults (Blur On, Reflections On) | 3.79 ms | 14.25 ms |
+| Motion Blur Off | 3.77 ms | 14.01 ms |
+| Car Reflections Every frame | 3.95 ms | 14.35 ms |
+
+Install: 221 to 223 s headless from the DMG (section 28).
