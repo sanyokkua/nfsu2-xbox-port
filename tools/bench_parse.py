@@ -2,14 +2,15 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 sanyokkua and contributors
 """Benchmark log parser for tools/bench.sh.
-  python3 -IB tools/bench_parse.py parse <run.log> [<frames.csv>]  |  median < rows  |  stamp < game-output > run.log
+  python3 -IB tools/bench_parse.py parse <run.log> [<frames.csv> [<steps.log> [<time -l output>]]]  |  median < rows  |
+  stamp < game-output > run.log
 
 parse: reads a RECOMP_FPS_LOG=1 run log (and the RECOMP_FRAME_CSV file) and prints one tab-separated row, race part only:
-    fps_mean  p50  p95  p99  max  stutters  hitches  worst_hitch_ms
+    fps_mean  p50  p95  p99  max  stutters  hitches  worst_hitch_ms  gpu_p50  gpu_p99  gpu_mb  late  dropped  rss_mb
 Frame figures come from the host's "[perf] frames: N flips in S s (F fps), frame ms p50 .. p95 .. p99 .. max .., stutters K
-(> L ms)" line, printed per 10 s window. Race part = from the first guest file open under \\TRACKS\\ (the "[PATH] ...\\TRACKS\\..."
-line: a track is only opened when a race loads) to the end of the log. The first window after the marker holds the load and
-is dropped.
+(> L ms)" line, printed per 10 s window. Race part = from the step lock's "[steplock] race setup:" line (printed with
+NFSU2_SEED at the race world setup; NFSU2 keeps its tracks in archives, so no track file name marks a race) or a guest
+file open under \\TRACKS\\ to the end of the log. The first window after the marker holds the load (and the seed's load wait) and is dropped.
   Exact (preferred): when the log lines carry a time stamp (see stamp) and the CSV is given, the race part is every flip
   after the end of that dropped window, and fps_mean, p50, p95, p99 (nearest rank, as the host does it), max and the stutter
   count (intervals over the window lines' limit) are computed from the intervals themselves.
@@ -19,6 +20,11 @@ hitches = [hitch] lines after the marker (the game prints at most 30 per 10 s wi
 worst_hitch_ms = the largest of them.
 stamp: copies stdin to stdout with each line prefixed by "<us> ", the host's clock (CLOCK_UPTIME_RAW, microseconds), the
 clock of the CSV's host_us. tools/bench.sh pipes the game's output through it; parse accepts stamped and plain logs.
+gpu_p50, gpu_p99: the median over the race windows (the same windows) of the renderer's "[ftime] ... gpu: p50 X p99 Y"
+(GPU execution per frame); gpu_mb: the largest "[gpu] ...; N MB in use" (Metal memory allocated). late, dropped: from the
+NFSU2_STEP_LOG file, the growth of the step lock's late= (a flip shown a vblank early to catch up) and dropped= (vblanks
+given up) counters over the race steps from 300 on (after the intro). rss_mb: "maximum resident set size" of
+/usr/bin/time -l (the whole run's peak).
 median: reads such rows on stdin and prints the column-wise median (NA ignored).
 """
 import math
@@ -26,12 +32,15 @@ import re
 import sys
 import time
 
-MARKER = re.compile(r"\[PATH\] .*[\\/]TRACKS[\\/]", re.I)
+MARKER = re.compile(r"\[PATH\] .*[\\/]TRACKS[\\/]|^\[steplock\] race setup:", re.I)
 STAMP = re.compile(r"^(\d+) (?=\[|\s|$)")
 PERF = re.compile(r"^\[perf\] frames: (\d+) flips in ([\d.]+) s \(([\d.]+) fps\), frame ms p50 ([\d.]+) p95 ([\d.]+) "
                   r"p99 ([\d.]+) max ([\d.]+), stutters (\d+) \(> ([\d.]+) ms\)")
 HITCH = re.compile(r"^\[hitch\] frame \d+: ([\d.]+) ms")
-KEYS = ("fps_mean", "p50", "p95", "p99", "max", "stutters", "hitches", "worst_hitch_ms")
+FTIME = re.compile(r"^\[ftime\] .*gpu: p50 ([\d.]+) p99 ([\d.]+)")
+GPU_MB = re.compile(r"^\[gpu\] .*; ([\d.]+) MB in use")
+KEYS = ("fps_mean", "p50", "p95", "p99", "max", "stutters", "hitches", "worst_hitch_ms",
+        "gpu_p50", "gpu_p99", "gpu_mb", "late", "dropped", "rss_mb")
 NCOL = len(KEYS)
 
 
@@ -69,6 +78,7 @@ def parse_log(text, csv_text=None):
     windows = []            # (flips, secs, fps, p50, p95, p99, max, stutters, limit_ms) after the marker
     load_end_us = None      # time stamp of the end of the first window after the marker (the dropped load window)
     hitches = []
+    ftimes, gpu_mb = [], []  # renderer windows after the marker: (gpu p50, gpu p99); MB in use
     for line in text.splitlines():
         s = line.strip()
         m = STAMP.match(s)
@@ -89,6 +99,14 @@ def parse_log(text, csv_text=None):
         m = HITCH.match(s)
         if m:
             hitches.append(float(m.group(1)))
+            continue
+        m = FTIME.match(s)
+        if m:
+            ftimes.append((float(m.group(1)), float(m.group(2))))
+            continue
+        m = GPU_MB.match(s)
+        if m:
+            gpu_mb.append(float(m.group(1)))
     clean = [w for w in windows[1:] if w[0] > 0]
     r = {k: None for k in KEYS}
     r["hitches"] = len(hitches) if race else 0
@@ -108,7 +126,43 @@ def parse_log(text, csv_text=None):
             r[key] = wmedian([(w[idx], w[0]) for w in clean])
         r["max"] = max(w[6] for w in clean)
         r["stutters"] = sum(w[7] for w in clean)
+    if len(ftimes) > 1:
+        r["gpu_p50"] = median([f[0] for f in ftimes[1:]])
+        r["gpu_p99"] = median([f[1] for f in ftimes[1:]])
+    if gpu_mb:
+        r["gpu_mb"] = max(gpu_mb)
     return r
+
+
+def median(vals):
+    vals = sorted(vals)
+    n = len(vals)
+    return vals[n // 2] if n % 2 else (vals[n // 2 - 1] + vals[n // 2]) / 2.0
+
+
+STEP_RACE = re.compile(r"^\d+ m f6 r(\d+) .*\| .*\blate=(\d+) dropped=(\d+)")
+RSS = re.compile(r"^\s*(\d+)\s+maximum resident set size")
+
+
+def parse_steps(text, r, from_step=300):
+    """late / dropped growth over the race steps from from_step on (NFSU2_STEP_LOG lines)."""
+    first = last = None
+    for ln in text.splitlines():
+        m = STEP_RACE.match(ln)
+        if m and int(m.group(1)) >= from_step:
+            v = (int(m.group(2)), int(m.group(3)))
+            first = first or v
+            last = v
+    if first:
+        r["late"], r["dropped"] = last[0] - first[0], last[1] - first[1]
+
+
+def parse_time(text, r):
+    """/usr/bin/time -l: the peak resident set size (bytes on macOS) in MB."""
+    for ln in text.splitlines():
+        m = RSS.match(ln)
+        if m:
+            r["rss_mb"] = round(int(m.group(1)) / 1048576.0)
 
 
 def fmt(v):
@@ -144,14 +198,20 @@ def read_text(path):
 
 
 def main(argv):
-    if len(argv) in (3, 4) and argv[1] == "parse":
-        csv = None
-        if len(argv) == 4:
+    if 3 <= len(argv) <= 6 and argv[1] == "parse":
+        extra = []
+        for path in argv[3:]:
             try:
-                csv = read_text(argv[3])
+                extra.append(read_text(path))
             except OSError:
-                csv = None
-        print("\t".join(fields(parse_log(read_text(argv[2]), csv))))
+                extra.append(None)
+        extra += [None] * (3 - len(extra))
+        r = parse_log(read_text(argv[2]), extra[0])
+        if extra[1]:
+            parse_steps(extra[1], r)
+        if extra[2]:
+            parse_time(extra[2], r)
+        print("\t".join(fields(r)))
         return 0
     if len(argv) == 2 and argv[1] == "median":
         rows = [ln.rstrip("\n").split("\t") for ln in sys.stdin if ln.strip()]
