@@ -890,26 +890,30 @@ static void movie_hold_check(uint32_t decoder, double now)
     }
 }
 
+static unsigned long s_decode_batch;   /* frames in the current timing batch; a new movie starts a new one */
+
 /* cdecl (decoder, data, size, width, height): one frame into the decoder's next buffer. */
 void sub_002618F0(void)
 {
-    static unsigned long frames, batch;
+    static unsigned long frames;
+    unsigned long batch;
     static double sum, worst, batch_t0;
     double t0 = wall_s(), dt;
 
     movie_hold_check(MEM32(esp + 4), t0);
     sub_002618F0_gen();
     dt = (wall_s() - t0) * 1000.0;
-    if (batch++ == 0)
+    if ((batch = ++s_decode_batch) == 1) {
         batch_t0 = t0;
+        sum = worst = 0.0;
+    }
     frames++;
     sum += dt;
     worst = dt > worst ? dt : worst;
     if (batch == 300) {
         fprintf(stderr, "[movie] decoder: %lu frames so far; the last 300 took %.2f ms each (worst %.2f), "
                         "%.1f frames a second\n", frames, sum / 300.0, worst, 300.0 / (wall_s() - batch_t0));
-        batch = 0;
-        sum = worst = 0.0;
+        s_decode_batch = 0;
     }
 }
 
@@ -919,6 +923,7 @@ void sub_00129610(void)
     uint32_t buf = MEM32(esp + 4);
     int i;
     sub_00129610_gen();
+    s_decode_batch = 0;
     for (i = 0; i < (int)sizeof s_movie - 1 && buf && MEM8(buf + (uint32_t)i); i++)
         s_movie[i] = (char)MEM8(buf + (uint32_t)i);
     s_movie[i] = 0;
@@ -932,8 +937,9 @@ void sub_00129610(void)
  * handed to the audio manager by sub_00076A70 (thiscall, the block, ret 4). The profile writer copies them, but
  * nothing reads them back. Here they go to nfsu2x_options.txt. The saved levels are written into the block before the
  * call that applies a profile (from sub_00141070, return 0x00141262), and once at start, for a player without a
- * profile: at the first frame where the audio manager ([0x391F84]) holds the block (its +0x38, set when it starts), the
- * hook hands them over itself. Every other call (a slider moved) saves the levels that changed. */
+ * profile: at the first frame where the audio manager ([0x391F84]) exists and the block holds the game's defaults
+ * (non-zero levels), the hook hands them over itself, as a slider does. Every other call (a slider moved) saves the
+ * levels that changed. */
 #define VOLUME_BLOCK     0x00406CE8u
 #define PROFILE_APPLIED  0x00141262u
 #define AUDIO_MANAGER    0x00391F84u
@@ -976,7 +982,7 @@ static void volume_frame(void)
     static int done;
     float saved[6];
     uint32_t mgr, block = VOLUME_BLOCK;
-    if (done || !(mgr = MEM32(AUDIO_MANAGER)) || MEM32(mgr + 0x38) != VOLUME_BLOCK)
+    if (done || !(mgr = MEM32(AUDIO_MANAGER)) || MEMF(VOLUME_BLOCK + 8) == 0.0f || MEMF(VOLUME_BLOCK + 0x10) == 0.0f)
         return;
     done = 1;
     if (!nfsu2_volumes_saved(saved))
