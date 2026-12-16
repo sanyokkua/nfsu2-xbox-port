@@ -204,9 +204,10 @@ void recomp_unimpl(const char *text, uint32_t va)
 }
 
 /* ---- CRT memmove ---------------------------------------------------------------------------------------------- */
-/* Two copies of the MSVC CRT memmove (memcpy shares the body). Their tail and backward paths jump through tables
- * indexed by a register; lifted, a copy whose length is not a multiple of 4 and an overlapping backward copy lost
- * their tail. cdecl (dst, src, count), returns dst; esi and edi are left as they were. */
+/* The title is linked with the C runtime's memmove twice (memcpy is the same code). When source and destination
+ * overlap, and for the last bytes of a copy, both jump through a table by a register value, a jump the translation
+ * cannot follow; so both copies are replaced with one native memmove. cdecl (dst, src, count), returns dst; esi and
+ * edi keep their values. */
 static void memmove_cdecl(void)
 {
     eax = nfsu2_guest_memmove((uint8_t *)XBOX_PTR(0), MEM32(esp + 4), MEM32(esp + 8), MEM32(esp + 12));
@@ -315,10 +316,10 @@ void sub_002F22F0(void)
 
 /* ---- streams -------------------------------------------------------------------------------------------------- */
 
-/* cdecl (stream). The original reads the pending count (+8) and the buffer descriptor (+0xC) before it takes the
- * stream's lock, while the stream thread may be filling them in; with guest threads running in parallel it then
- * reads through the allocator's fill 0xAAAAAAAA. Until the descriptor is a pointer, answer "no data" (0, which the
- * caller retries) and let the other guest threads run. */
+/* cdecl (stream). The title's reader looks at the request's +8 (the pending count) and +0xC (the buffer descriptor)
+ * first and takes the stream's lock only after, so the stream thread can still be writing them; with guest threads
+ * running in parallel it then follows the allocator's fill 0xAAAAAAAA. Until the descriptor is a pointer, answer
+ * "no data" (0, which the caller retries) and let the other guest threads run. */
 void sub_00072F90(void)
 {
     uint32_t stream = MEM32(esp + 4);
