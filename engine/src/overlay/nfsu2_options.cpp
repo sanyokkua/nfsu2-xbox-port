@@ -133,8 +133,9 @@ static const OverlayRow g_rows[] = {
    k_display, COUNT(k_display), 1, 0, 0, "NFSU2_FULLSCREEN", k_01, apply_display, 0, 0, 0, 0, 0},
   {OV_GRAPHICS, 0, "Resolution Scale",
    "Draws the game with more dots than the Xbox did.", "A sharper picture in races and menus. Movies stay as they were.",
-   "Bigger scales need a faster Mac and more graphics memory (8x: about 1 GB). If the Mac cannot keep up, the whole game "
-   "runs slower; on an M1 Pro, 6x still holds 30 fps and 4x holds 60. Also in the game: Options > Video.",
+   "Bigger scales need a faster Mac and more memory (8x: about 1.2 GB for the whole game). If the Mac cannot keep up, the "
+   "whole game runs slower; on an M1 Pro, 6x still holds the game's 30 fps and 8x does not (about 29.4). Also in the "
+   "game: Options > Video.",
    k_scale, COUNT(k_scale), 5, 0, 0, 0, 0, 0, get_scale, set_scale, 0, 0, 0},
   {OV_GRAPHICS, 0, "Picture",
    "Chooses the shape of the picture. 4:3 is the Xbox's own; 16:9 and Screen show more at the sides.",
@@ -150,7 +151,7 @@ static const OverlayRow g_rows[] = {
   {OV_GRAPHICS, 0, "Show FPS",
    "Shows two numbers in a corner: the top one is the frames shown each second, the bottom one is the slowest frame of that second, in milliseconds.",
    "Small numbers with a thin dark outline, no box. At the Xbox's 30 pictures a second the slowest frame is about 33 ms; 60 pictures a second is about 17 ms.",
-   "None. The top number is green at the game's own 30 and above, yellow below 29, red below 24. Cmd+Option+F also switches it.",
+   "None. The top number is green at 29 and above (the game's own 30), yellow below 29, red below 24. Cmd+Option+F also switches it.",
    k_off_on, COUNT(k_off_on), 0, 0, 0, "NFSU2_FPS_COUNTER", k_01, apply_fps_counter, 0, 0, 0, 0, 0},
   {OV_GRAPHICS, 0, "FPS Corner",
    "Chooses the corner of the screen where the two numbers are drawn.",
@@ -219,13 +220,13 @@ static const OverlayRow g_rows[] = {
    "Runs races at 60 pictures a second instead of the Xbox's 30, with a shorter game step.",
    "Smoother motion in races. Menus run at 60 either way.",
    "Not the Xbox's own physics: the game takes twice as many shorter steps. Measured: the cars feel the same, but "
-   "accelerate about 2 to 3 percent more slowly, so lap times and races can come out a little different. "
+   "take about 3 to 6 percent longer to reach 60 and 100 km/h, so lap times and races can come out a little different. "
    "Changes at once in the menus; during a race, from the next race, so a race never changes half way.",
    k_off_on, COUNT(k_off_on), 0, 0, 1, "NFSU2_FPS60", k_01, apply_fps60, 0, 0, 0, 0, 0},
 
   // Controls (the diagram, the test and the key table come from the core)
   {OV_CONTROLS, 0, "Keyboard as Controller",
-   "Lets the keyboard play the game like a controller.", "Arrows or WASD drive, and Enter, Esc and Space act as buttons.",
+   "Lets the keyboard play the game like a controller.", "W and S drive, A and D or the arrows steer, and Enter, Esc and Space act as buttons.",
    "Always keeps it on next to a controller, as a second controller: player 2 can use the keyboard.",
    k_kbd, COUNT(k_kbd), 1, 0, 0, "NFSU2_KEYBOARD", k_kbd_v, apply_keyboard, 0, 0, 0, 0, 0},
 };
@@ -239,7 +240,10 @@ static void nfsu2_paths(OverlayPaths *out) {
 // stick_as_dpad 0: the Xbox console has sticks, the field does nothing here.
 static const OverlayGameInfo g_info = {"NFS Underground 2", "Xbox", OV_PAD_XBOX, nfsu2_paths, 0};
 
-// What each control does in the game (the manual's "Complete Controls", 2003) and its default keys. The keys are the ones
+// What each control does in the game and its default keys. Seen in NFSU2 (docs/settings-audit.md, Controls): A selects and
+// B goes back in the menus (the pause menu's own hints), Start pauses, R accelerates, and the left stick steers (Options >
+// Player > "Steer With: Left Thumbstick" is the default), so the D-pad's left and right do not steer by default. The other
+// buttons' race functions are not yet checked against the game's own screens. The keys are the ones
 // the keyboard-as-controller always had (arrows, A/D, W/S, Enter, Esc, Space, Left Shift, Q/E, Tab, P, I/J/K/L), tied to the
 // pad's positions: they act as that pad button, whatever the label here says. "|" separates several keys; Return is on A and
 // Start, as it always was ("press START", select, pause). An axis lists its negative keys second (left, down on a Y that is up).
@@ -254,10 +258,10 @@ static const OverlayControl g_controls[] = {
   {XB_WHITE, "Change camera", "Q", nullptr},
   {XB_START, "Pause", "P|Return|Keypad Enter", nullptr},
   {XB_BACK, "Reset car", "Tab", nullptr},
-  {XB_UP, "Menus: highlight", "Up", nullptr},
-  {XB_DOWN, "Menus: highlight", "Down", nullptr},
-  {XB_LEFT, "Steer; menus", "Left", nullptr},
-  {XB_RIGHT, "Steer; menus", "Right", nullptr},
+  {XB_UP, "Menus", "Up", nullptr},
+  {XB_DOWN, "Menus", "Down", nullptr},
+  {XB_LEFT, "Menus", "Left", nullptr},
+  {XB_RIGHT, "Menus", "Right", nullptr},
   {XB_LSTICK_X, "Steer; menus", "Right|D", "Left|A"},
   {XB_LSTICK_Y, "Menus", "Up", "Down"},
   {XB_RSTICK_X, "Not used", "L", "J"},
