@@ -36,8 +36,11 @@ void nfsu2_host_init(void) {}
 
 /* Game facts (docs/research/world-facts.md, R5): the flow state, 6 in a race; the step count, +1 a game step; the
  * race's world clock, +1 a world step, frozen while the title's pause menu is up. Unlike NFSU1's race clock it runs
- * from the race's load, so the race intro (a scripted camera sequence, which a button skips) is told apart by the
- * sequence's own "playing" words. */
+ * from the race's load. The "playing" words of a scripted camera sequence stay set from the race intro through the
+ * start countdown to about 3 s after the green light (play test round 1). Tested on the Quick Race grid: Start in the
+ * intro's fly-by is ignored by the title (the race comes out identical), Start in the countdown opens the title's
+ * pause, which holds the whole race (resumed, it goes on step for step as if never stopped). So Start is sent
+ * whenever the world clock runs, and while those words are set a press the title did not take is sent again. */
 #define FLOW_STATE  0x00428E34u
 #define FLOW_RACE   6u
 #define STEP_COUNT  0x004289C0u
@@ -45,6 +48,7 @@ void nfsu2_host_init(void) {}
 #define NIS_PLAYING 0x0038DBB0u    /* three words, +0 +0x18 +0x30: a scripted camera sequence (race intro) runs */
 
 static unsigned s_pause_gen;          /* menu openings (render thread writes, game thread reads) */
+static unsigned s_pause_retry;        /* game thread: presses re-armed during the intro and countdown */
 static int s_pause_open;
 
 /* The kit overlay, render thread: 1 when the menu opens, 0 when it closes. Only records the request; the press is
@@ -75,7 +79,7 @@ void nfsu2_pause_pad_state(uint32_t state)
     static uint32_t last_step = ~0u, last_rc;
     static int have_rc;
     uint32_t step = G32(STEP_COUNT), flow, rc;
-    int in_race, driving, clock_still, event;
+    int in_race, driving, clock_still, event, open;
     unsigned add;
 
     if (step == last_step)
@@ -83,11 +87,12 @@ void nfsu2_pause_pad_state(uint32_t state)
     last_step = step;
     flow = G32(FLOW_STATE);
     in_race = flow == FLOW_RACE;
-    rc = in_race && !intro_playing() ? race_clock() : 0;   /* 0: not started, as NFSU1's clock before the green light */
+    rc = in_race ? race_clock() : 0;
     driving = in_race && have_rc && rc != 0 && rc != last_rc;
     clock_still = in_race && have_rc && rc != 0 && rc == last_rc;
-    add = nfsu2_pause_read(&s, __atomic_load_n(&s_pause_gen, __ATOMIC_ACQUIRE),
-                           __atomic_load_n(&s_pause_open, __ATOMIC_ACQUIRE), driving, clock_still, &event);
+    open = __atomic_load_n(&s_pause_open, __ATOMIC_ACQUIRE);
+    add = nfsu2_pause_read(&s, __atomic_load_n(&s_pause_gen, __ATOMIC_ACQUIRE) + s_pause_retry, open, driving,
+                           clock_still, &event);
     last_rc = rc;
     have_rc = in_race;
     if (add && state) {
@@ -98,9 +103,12 @@ void nfsu2_pause_pad_state(uint32_t state)
         fprintf(stderr, "[pause] menu opened while driving (race clock %u, step %u): Start sent\n", rc, step);
     else if (event == NFSU2_PEV_SKIPPED)
         fprintf(stderr, "[pause] menu opened, no Start: not driving (flow %u, race clock %u%s)\n", flow, rc,
-                clock_still ? ", stopped: paused or finished" : in_race && rc == 0 ? ", not started" : "");
+                clock_still ? ", stopped: paused or finished" : in_race && rc == 0 ? ", not loaded" : "");
     else if (event == NFSU2_PEV_CONFIRMED)
         fprintf(stderr, "[pause] the game is paused (race clock stopped at %u, step %u)\n", rc, step);
-    else if (event == NFSU2_PEV_NOT_CONFIRMED)
+    else if (event == NFSU2_PEV_NOT_CONFIRMED && open && in_race && intro_playing()) {
+        s_pause_retry++;               /* the intro's fly-by ignores Start; the countdown takes it */
+        fprintf(stderr, "[pause] not taken yet (race intro, race clock %u); Start again while the menu is open\n", rc);
+    } else if (event == NFSU2_PEV_NOT_CONFIRMED)
         fprintf(stderr, "[pause] not confirmed: the race clock kept running (%u); not retried\n", rc);
 }
