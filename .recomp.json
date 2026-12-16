@@ -6,7 +6,7 @@
   "original": {
     "region": "USA",
     "serial": "0x4541005A",
-    "sha1": "258c32af573a3fda99678e1efe56546bd0916cb3"
+    "sha1": "428b5a70b9400f19cc5be7679db6c72a6f80a1c9"
   },
   "project": "NFS Underground 2 for Mac",
   "status": "playable",
@@ -14,7 +14,7 @@
     "macOS"
   ],
   "toolchain": "Xboxrecomp",
-  "approach": "Static recompilation of the Xbox x86 code to C, Metal renderer",
+  "approach": "Static recompilation of the Xbox x86 code to C (xboxrecomp), own Metal renderer and Mac host (shared with the NFS Underground port), Xbox step lock for the game's speed",
   "maintainers": [
     {
       "name": "sanyokkua",
@@ -29,7 +29,11 @@
     {
       "label": "xboxrecomp",
       "url": "https://github.com/sp00nznet/xboxrecomp"
+    },
+    {
+      "label": "Porting log",
+      "url": "https://github.com/sanyokkua/nfsu2-xbox-port/blob/master/docs/PORTING.md"
     }
   ],
-  "notes": "macOS on Apple Silicon, USA disc only. Played about an hour without problems."
+  "notes": "0.2.0. macOS 15+ on Apple Silicon, USA disc only; built on the player's Mac from their own disc image. original.sha1 is the SHA-1 of the disc's default.xbe as stored in the image (the installer checks the executable by its section digests, so a media-patched copy also passes). Boot, movies, menus, Quick Race at 30 and 60 fps and free roam at the start of the Career checked with scripted input on an M1 Pro; no play test by a person on 0.2.0, Career not played through. Races run at the Xbox's own 30 fps and speed (step lock), bit-identical across resolution, picture shape and host stalls; 60 fps is an experimental tweak (cars accelerate about 2-3 % more slowly). Engine shared with the NFS Underground port; the game layer is the project's own code; some nfsu1-sw and nfsu2-ios engine parts remain without an upstream license, and xemu's audio is LGPL (see docs/PORTING.md, GPL and licence blockers)."
 }
