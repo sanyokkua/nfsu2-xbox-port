@@ -178,8 +178,8 @@ static const OverlayRow g_rows[] = {
    "Lets car paint and glass reflect the city around them. The reflection is drawn on the six sides of a box around the "
    "car; On is the Xbox's own: it redraws some sides every frame and the others every other frame. Every frame redraws "
    "all six each frame.",
-   "Shiny cars in races, the garage and the menus. Every frame: the reflection slides smoothly over the paint, with no "
-   "side a frame behind the others.",
+   "Shiny cars in races, the garage and the menus. Every frame: every side of the reflection is new each frame, so none "
+   "lags a frame behind the others.",
    "A little slower when on; Every frame draws about a third more reflection sides. The race itself does not change.",
    k_refl, COUNT(k_refl), 1, 0, 0, 0, 0, 0, get_refl, set_refl, 0, 0, 0},
   {OV_GRAPHICS, 0, "Detail Distance",

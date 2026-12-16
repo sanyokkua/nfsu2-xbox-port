@@ -1671,8 +1671,11 @@ static void blur_window(void)
 {
     if (Blur.log != 1 || R.frame - Blur.window_start < 300)
         return;
-    fprintf(stderr, "[blur] frames %u-%u: %u with the composite (%u draws, %u dropped, constant alpha %u-%u)",
-            Blur.window_start, R.frame - 1, Blur.frames, Blur.draws, Blur.dropped, Blur.alpha_lo, Blur.alpha_hi);
+    fprintf(stderr, "[blur] frames %u-%u: %u with the composite (%u draws, %u dropped", Blur.window_start, R.frame - 1,
+            Blur.frames, Blur.draws, Blur.dropped);
+    if (Blur.draws)
+        fprintf(stderr, ", constant alpha %u-%u", Blur.alpha_lo, Blur.alpha_hi);
+    fprintf(stderr, ")");
     for (int k = 0; k < Blur.npairs; k++)
         fprintf(stderr, "; %08X<-%08X blend %08X x%u", Blur.pair[k].dst, Blur.pair[k].src, Blur.pair[k].blend,
                 Blur.pair[k].draws);
