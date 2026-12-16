@@ -281,7 +281,7 @@ static struct {
 
 /* ---- statistics ---- */
 static struct {
-    uint32_t draws, calls, appended, passes, blit_splits, depthless;
+    uint32_t draws, calls, appended, passes, blit_splits, depthless, cube_faces;
     double load_mb, store_mb;
 } Stat;
 static struct {
@@ -788,6 +788,7 @@ static void refresh_face(TargetCube *c, int f, int ti)
     c->face[f].src = ti;
     c->face[f].src_version = t->version;
     c->face[f].src_addr = t->addr;
+    Stat.cube_faces++;
 }
 
 /* The pass on target ti ended and the next one draws elsewhere: copy its cube faces now,
@@ -1451,6 +1452,7 @@ typedef struct {
     id<MTLTexture> tex[4];
     id<MTLSamplerState> sampler[4];
     int self_sample[4];                 /* samples the target it draws into: gets the copy */
+    int src_target[4];                  /* the render target a 2D stage samples, -1 none */
 } StageSet;
 
 static id<MTLSamplerState> plain_sampler(void) { return sampler_for(0, 0, 0, 0, 0, 0); }
@@ -1487,6 +1489,7 @@ static void prepare_stage(const Nv2aRawBatch *b, const XlCombState *cs, int t, i
     set->tex[t] = nil;
     set->sampler[t] = nil;
     set->self_sample[t] = 0;
+    set->src_target[t] = -1;
     if (Opt.probe)
         Note.modes_seen[t] |= 1u << xl_stage_mode(cs, t);
     if (kind == XL_SAMPLE_NONE)
@@ -1521,6 +1524,7 @@ static void prepare_stage(const Nv2aRawBatch *b, const XlCombState *cs, int t, i
             const RenderTarget *rt = &g_targets[ti];
             float logical_w = (float)rt->title_w / (float)rt->aa_x, logical_h = (float)rt->title_h / (float)rt->aa_y;
             from_target = 1;
+            set->src_target[t] = ti;
             /* the title samples a sub-rectangle of a larger target */
             if ((float)w < logical_w)
                 pp->coord[t][0] *= (float)w / logical_w;
@@ -1594,6 +1598,114 @@ static id<MTLTexture> self_sample_copy(int ti)
     if (pass_traced())
         fprintf(stderr, "[pass] f%u feedback copy %08X %ux%u\n", R.frame, t->addr, t->store_w, t->store_h);
     return R.self_copy;
+}
+
+/* ======================================================================
+ * NFSU2's speed blur (Settings > Motion Blur)
+ *
+ * At speed the title lays a 320x240 copy of its picture over the full-size picture with a
+ * constant-alpha blend (source factor CONSTANT_ALPHA, destination ONE_MINUS_CONSTANT_ALPHA):
+ * the composite. Motion Blur Off drops exactly that draw: into a target at least 640 wide,
+ * sampling a 320x240 render target, with that blend. The small picture is still drawn, so
+ * turning the row back on shows the blur at the next frame. The title's other uses of its
+ * 320x240 targets (opaque 3D draws, an additive constant-alpha pass) do not match.
+ * RECOMP_MTL_BLUR_LOG=1: the first composites, and every 300 frames how many frames had one
+ * plus every draw from a 320x240 target into a 640-wide one, by target pair and blend.
+ * ====================================================================== */
+
+#define BLEND_CONSTANT_ALPHA           0x8003u
+#define BLEND_ONE_MINUS_CONSTANT_ALPHA 0x8004u
+
+volatile int nv2a_mtl_no_speed_blur;           /* 0 the title's blur (Original), 1 its composite dropped */
+
+static struct {
+    int log;                              /* -1 not read yet */
+    uint32_t printed, seen_frame, frames, draws, dropped, window_start, alpha_lo, alpha_hi;
+    struct { uint32_t dst, src, blend, draws; } pair[8];   /* this window, by target pair and blend */
+    int npairs;
+} Blur = { .log = -1 };
+
+static int is_small_target(int ti)
+{
+    return ti >= 0 && g_targets[ti].title_w == 320 && g_targets[ti].title_h == 240;
+}
+
+static void blur_note_pair(const Nv2aRawBatch *b, int ti, int src_ti)
+{
+    uint32_t src = g_targets[src_ti].addr, dst = g_targets[ti].addr, blend = 0;
+    int k;
+    if (b->regs[0x304 / 4])
+        blend = (b->regs[0x344 / 4] & 0xFFFFu) << 16 | (b->regs[0x348 / 4] & 0xFFFFu);
+    for (k = 0; k < Blur.npairs; k++)
+        if (Blur.pair[k].dst == dst && Blur.pair[k].src == src && Blur.pair[k].blend == blend)
+            break;
+    if (k == Blur.npairs && k < 8)
+        Blur.pair[Blur.npairs++] = (typeof(Blur.pair[0])){ dst, src, blend, 0 };
+    if (k < 8)
+        Blur.pair[k].draws++;
+}
+
+static void blur_note_composite(const Nv2aRawBatch *b, int ti, int src_ti)
+{
+    if (Blur.seen_frame != R.frame) {
+        Blur.frames++;
+        Blur.seen_frame = R.frame;
+    }
+    Blur.draws++;
+    Blur.dropped += nv2a_mtl_no_speed_blur != 0;
+    {
+        uint32_t a = b->regs[0x34C / 4] >> 24;
+        Blur.alpha_lo = Blur.draws == 1 || a < Blur.alpha_lo ? a : Blur.alpha_lo;
+        Blur.alpha_hi = Blur.draws == 1 || a > Blur.alpha_hi ? a : Blur.alpha_hi;
+    }
+    if (Blur.printed < 16) {
+        Blur.printed++;
+        fprintf(stderr, "[blur] frame %u: composite %08X %ux%u -> %08X %ux%u, constant alpha %u/255%s\n", R.frame,
+                g_targets[src_ti].addr, g_targets[src_ti].title_w, g_targets[src_ti].title_h, g_targets[ti].addr,
+                g_targets[ti].title_w, g_targets[ti].title_h, b->regs[0x34C / 4] >> 24,
+                nv2a_mtl_no_speed_blur ? " (dropped)" : "");
+    }
+}
+
+static void blur_window(void)
+{
+    if (Blur.log != 1 || R.frame - Blur.window_start < 300)
+        return;
+    fprintf(stderr, "[blur] frames %u-%u: %u with the composite (%u draws, %u dropped", Blur.window_start, R.frame - 1,
+            Blur.frames, Blur.draws, Blur.dropped);
+    if (Blur.draws)
+        fprintf(stderr, ", constant alpha %u-%u", Blur.alpha_lo, Blur.alpha_hi);
+    fprintf(stderr, ")");
+    for (int k = 0; k < Blur.npairs; k++)
+        fprintf(stderr, "; %08X<-%08X blend %08X x%u", Blur.pair[k].dst, Blur.pair[k].src, Blur.pair[k].blend,
+                Blur.pair[k].draws);
+    fprintf(stderr, "\n");
+    Blur.window_start = R.frame;
+    Blur.frames = Blur.draws = Blur.dropped = 0;
+    Blur.npairs = 0;
+}
+
+/* The draw into target ti with these stages is the blur composite. */
+static int speed_blur_composite(const Nv2aRawBatch *b, int ti, const StageSet *set)
+{
+    int src_ti = -1, hit;
+    if (g_targets[ti].title_w < 640)
+        return 0;
+    for (int s = 0; s < 4 && src_ti < 0; s++)
+        if (is_small_target(set->src_target[s]))
+            src_ti = set->src_target[s];
+    if (src_ti < 0)
+        return 0;
+    hit = b->regs[0x304 / 4] && (b->regs[0x344 / 4] & 0xFFFFu) == BLEND_CONSTANT_ALPHA &&
+          (b->regs[0x348 / 4] & 0xFFFFu) == BLEND_ONE_MINUS_CONSTANT_ALPHA;
+    if (Blur.log < 0)
+        Blur.log = env_flag("RECOMP_MTL_BLUR_LOG", 0);
+    if (Blur.log) {
+        blur_note_pair(b, ti, src_ti);
+        if (hit)
+            blur_note_composite(b, ti, src_ti);
+    }
+    return hit;
 }
 
 /* ======================================================================
@@ -2202,6 +2314,8 @@ static void draw_one(const Nv2aRawBatch *b)
         prepare_stage(b, &cs, s, ti, &pp, &stages);
         self_sampled |= stages.self_sample[s];
     }
+    if (speed_blur_composite(b, ti, &stages) && nv2a_mtl_no_speed_blur)
+        return;                           /* Motion Blur Off: the composite is not drawn */
     if (self_sampled) {
         id<MTLTexture> copy = self_sample_copy(ti);
         for (int s = 0; s < 4; s++)
@@ -2752,12 +2866,43 @@ static void dump_listed_targets(const char *stem)
     }
 }
 
+/* A picture asked for by the title side (a proof tool: frames at fixed race steps): the
+ * presented target, and the RECOMP_GL_DUMP_SURF targets, written at the next flip. */
+static pthread_mutex_t g_shot_lock = PTHREAD_MUTEX_INITIALIZER;
+static char g_shot_stem[600];
+
+void nv2a_mtl_shot(const char *stem)
+{
+    pthread_mutex_lock(&g_shot_lock);
+    snprintf(g_shot_stem, sizeof g_shot_stem, "%s", stem);
+    pthread_mutex_unlock(&g_shot_lock);
+}
+
+static void write_shot(void)
+{
+    char stem[600], path[700];
+    pthread_mutex_lock(&g_shot_lock);
+    snprintf(stem, sizeof stem, "%s", g_shot_stem);
+    g_shot_stem[0] = 0;
+    pthread_mutex_unlock(&g_shot_lock);
+    if (!stem[0])
+        return;
+    snprintf(path, sizeof path, "%s.bmp", stem);
+    write_texture_bmp(g_targets[R.shown_target].tex, path);
+    if (Opt.dump_targets[0])
+        dump_listed_targets(stem);
+    nv2a_ft_dump_written();
+    fprintf(stderr, "[shot] frame %u: %s\n", R.frame, path);
+}
+
 static void write_dumps(void)
 {
     char stem[600];
     int have = R.drawn && R.shown_target >= 0;
     if (!have)
         return;
+    if (g_shot_stem[0])
+        write_shot();
     if (Opt.dump_at_count > 0 && R.first_flip_ms > 0 && (now_ms() - R.first_flip_ms) / 1000.0 >= Opt.dump_at_secs) {
         char path[700];
         snprintf(stem, sizeof stem, "%sat%05u", Opt.dump_stem[0] ? Opt.dump_stem : "f", R.frame);
@@ -3012,9 +3157,9 @@ static void frame_logs(double now)
         static uint32_t since;
         uint32_t n = R.frame - since ? R.frame - since : 1;
         fprintf(stderr, "[mtl] per frame: %u draws -> %u draw calls (%u instances appended), %u passes (%u split by "
-                "blits, %u without depth), load %.1f MB store %.1f MB\n", Stat.draws / n, Stat.calls / n,
-                Stat.appended / n, Stat.passes / n, Stat.blit_splits / n, Stat.depthless / n, Stat.load_mb / n,
-                Stat.store_mb / n);
+                "blits, %u without depth), load %.1f MB store %.1f MB, %.2f cube faces copied\n", Stat.draws / n,
+                Stat.calls / n, Stat.appended / n, Stat.passes / n, Stat.blit_splits / n, Stat.depthless / n,
+                Stat.load_mb / n, Stat.store_mb / n, (double)Stat.cube_faces / n);
         fprintf(stderr, "[mtl] last %u frames: staging %u spare buffers, %u GPU flushes, %u dropped; shader waits "
                 "worst %.0f ms in a frame, %u draws skipped\n", n, Run.spills, Run.flushes, Run.dropped,
                 Run.worst_wait_ms, Run.skipped);
@@ -3061,6 +3206,7 @@ static void flip(void)
         fprintf(stderr, "  [MTLT] flip %u\n", R.frame);
     }
     frame_logs(now);
+    blur_window();
     R.prev_flip_ms = now;
     close_render();
     close_blit();

@@ -6,7 +6,7 @@
 // options and picture effects, the game's Options > Camera rows (src/nfsu2_options_game.c), the host's sound
 // volume and the keyboard.
 //
-// Not here, because they hook NFSU2's own code and have no NFSU1 version yet: 120 fps, Vibration and Motion Blur.
+// Not here, because they hook NFSU2's own code and have no NFSU1 version yet: 120 fps and Vibration.
 // Detail Distance is NFSU1's own (nfsu2_hooks.c: sub_0004C0E0 and the car table).
 //
 // Live: every row. 60 fps changes between races (src/nfsu2_steplock.c), so a race never changes its step half way.
@@ -39,6 +39,7 @@ extern volatile int nv2a_mtl_fps_overlay, nv2a_mtl_fps_corner, nv2a_mtl_fps_size
 extern volatile float nfsu2_detail_distance;   // nfsu2_hooks.c
 extern volatile int nfsu2_wide_view;           // nfsu2_hooks.c
 extern volatile int nfsu2_fps60_want;          // nfsu2_steplock.c
+extern volatile int nv2a_mtl_no_speed_blur;         // mtl_render.m: 1 drops the speed blur's composite
 void nfsu2_picture_set(const char *screen);    // apple/mac_main.c
 }
 
@@ -81,6 +82,7 @@ static int get_aniso(void) { return nfsu2_option_get(OPT_ANISO); }
 static void set_aniso(int choice) { nfsu2_option_set(OPT_ANISO, choice); }
 static int get_square(void) { return nfsu2_option_get(OPT_SQUARE); }
 static void set_square(int choice) { nfsu2_option_set(OPT_SQUARE, choice); }
+static const char *const k_refl[] = {"Off", "On", "Every frame"};
 static int get_refl(void) { return nfsu2_option_get(OPT_REFLECTIONS); }
 static void set_refl(int choice) { nfsu2_option_set(OPT_REFLECTIONS, choice); }
 
@@ -89,6 +91,8 @@ static const char *const k_detail_v[] = {"1", "2", "4", "6", "8"};
 static void apply_detail(int choice, int) { static const float k[] = {1.0f, 2.0f, 4.0f, 6.0f, 8.0f}; nfsu2_detail_distance = k[choice]; }
 
 static void apply_fps60(int choice, int) { nfsu2_fps60_want = choice; }
+
+static void apply_motion_blur(int choice, int) { nv2a_mtl_no_speed_blur = !choice; }
 
 static const char *const k_gamma[] = {"Original", "Modern", "Warm"};
 static const char *const k_gamma_v[] = {"original", "modern", "warm"};
@@ -171,9 +175,13 @@ static const OverlayRow g_rows[] = {
    "A little slower at big scales.",
    k_off_on, COUNT(k_off_on), 1, 0, 0, 0, 0, 0, get_square, set_square, 0, 0, 0},
   {OV_GRAPHICS, 0, "Car Reflections",
-   "Lets car paint and glass reflect the city around them.", "Shiny cars in races, the garage and the menus.",
-   "A little slower when on.",
-   k_off_on, COUNT(k_off_on), 1, 0, 0, 0, 0, 0, get_refl, set_refl, 0, 0, 0},
+   "Lets car paint and glass reflect the city around them. The reflection is drawn on the six sides of a box around the "
+   "car; On is the Xbox's own: it redraws some sides every frame and the others every other frame. Every frame redraws "
+   "all six each frame.",
+   "Shiny cars in races, the garage and the menus. Every frame: every side of the reflection is new each frame, so none "
+   "lags a frame behind the others.",
+   "A little slower when on; Every frame draws about a third more reflection sides. The race itself does not change.",
+   k_refl, COUNT(k_refl), 1, 0, 0, 0, 0, 0, get_refl, set_refl, 0, 0, 0},
   {OV_GRAPHICS, 0, "Detail Distance",
    "Keeps the detailed models of buildings, trees, signs and cars on screen farther away. The game swaps to simpler models, "
    "or hides small things, when they look small on the Xbox's 640x480 screen.",
@@ -190,6 +198,13 @@ static const OverlayRow g_rows[] = {
    "Races and the garage look softer and deeper. The 2D menus and movies do not change.",
    "Bloom + AO costs the most speed, mostly at big scales.",
    k_fx, COUNT(k_fx), 0, 0, 0, "NFSU2_EFFECTS", k_fx_v, apply_fx, 0, 0, 0, 0, 0},
+  {OV_GRAPHICS, 0, "Motion Blur",
+   "The game's own speed blur: when the car goes fast, a soft copy of the street is laid over the picture. On is the "
+   "Xbox's look.",
+   "On: the street smears a little at speed, more the faster you go; your car and the speedometer stay sharp. Off: the "
+   "picture stays sharp at every speed.",
+   "None. Only the picture changes, at once; the race itself does not change.",
+   k_off_on, COUNT(k_off_on), 1, 0, 0, "NFSU2_MOTION_BLUR", k_01, apply_motion_blur, 0, 0, 0, 0, 0},
 
   // Sound
   {OV_SOUND, 0, "Master Volume",

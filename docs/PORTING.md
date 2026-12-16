@@ -314,3 +314,58 @@ Release 0.1.5 checks (2026-11-28): `tools/make_dmg.sh` (DMG 5.2 MB, `dmg_no_game
 windows); headless clean install from the mounted DMG with the ISO into a throwaway HOME: 225 s with the final DMG (366 s for the first build) (other ports building
 and running on the same Mac), app 29 MB; the installed app: 60 s smoke (clean exit), menu Logs opened its folder;
 `tools/publish_check.sh`: PASS.
+
+## 17. Motion blur and car reflections on the new renderer (2026-12-16)
+
+Runs: the step-lock proof route (`docs/research/step-lock-30.md` section 6: Quick Race, Circuit, Resort Loop, Peugeot 206,
+`NFSU2_SEED=1234ABCD`, the same `NFSU2_PAD_STEPS`), window 960x540, Picture 16:9, a throwaway HOME and an APFS game clone
+per run, 200 s (race steps 0 to about 4,540: every racer has finished lap 1 by race step 4,346). Pictures at fixed race
+steps with the new proof tool `NFSU2_SHOTS=<stem>:<step>,...` (written by the renderer at the next flip, with the
+`RECOMP_GL_DUMP_SURF` targets). One game at a time on the Mac; another agent's builds ran at times (noted below).
+
+**The title's speed blur** [log, `RECOMP_MTL_BLUR_LOG=1`]: the composite is one draw per frame from the 320x240 target
+at `82F50480` into the race picture (`83408000` / `83664000`, 640x480) with source factor CONSTANT_ALPHA and destination
+ONE_MINUS_CONSTANT_ALPHA, the title's blend colour as the weight. It starts near 58 mph (race step 607, weight 1/255), the
+weight grows with speed (1-8/255 at 58-70 mph, 3-31/255 between race steps 3,700 and 4,000 at 75-90 mph), and it is
+drawn before the HUD; the 320x240 picture is the street zoom-blurred, without the player's car. Single frames with
+weight 165/255 come during the race's opening sequence (5 frames in race steps 0-160) and once in the front end. The title's other uses of
+its 320x240 targets do not match the rule: `83160880` is sampled by thousands of opaque 3D draws a frame, and `82F9B500`
+is added (CONSTANT_ALPHA / ONE) into a 640x480 offscreen target `82C17280` every frame at any speed. `82EBA380` and
+`82F05400` (the addresses the 0.1.5 skip matched, section 16) are allocated but never sampled into a 640-wide target in
+these runs, which fits the audit's counter never firing [inferred: 0.1.5 was not traced].
+
+- The blur draws on this renderer: frames at race steps 680-4000 (67-90 mph) with the composite against the same steps
+  without it differ by a mean of 0.2-1.5 levels (0.03-2.9 % of pixels by more than 8), on the street only; race step 300
+  (no composite): identical. At these speeds the weight is at most 31/255, so the blur is faint.
+- Settings > Motion Blur (new, live): **On** (default, the game's own) / **Off**. Off drops exactly the composite
+  (`nv2a_mtl_no_speed_blur`); the 320x240 picture is still drawn.
+
+**Car reflections** [code]: each rendered frame the title takes row `[0x3EA5E8] mod [0x39CE18]` (4 rows of 6 flags at
+`0x39CE20`) and redraws the cube faces whose flag is set: faces 1-3 every frame, 0, 4 and 5 every other frame. The
+renderer copies a face when its own target changed, so a skipped face keeps last frame's picture, as on the Xbox; in the
+race-step-4000 picture the reflection shows no black or broken face. Settings > Car Reflections gains **Every frame**: every flag set (the disc's rows
+come back with Off and On). Cube faces copied per frame [log, `RECOMP_DRAW_STATS`]: 5.06 -> 6.88 (1x), 5.06 -> 6.85 (4x);
+render passes 25.0 -> 27.3. Pictures at race steps 300-4000: 0.09-0.26 % of pixels differ, all on the car's paint and glass.
+
+**Drawing only** [log, every field before `|`, all 16 cars]:
+
+| Pair | Scale | Compared | Result |
+|---|---|---|---|
+| Motion Blur On / Off | 1x | race steps 0-4,504 (and 0-4,539 in a second pair) | identical |
+| Motion Blur On / Off | 4x | race steps 0-4,549 | identical |
+| Car Reflections On / Every frame | 1x | race steps 0-4,539 | identical |
+| Car Reflections On / Every frame | 4x | race steps 0-4,549 | identical |
+| 1x / 4x, defaults | | race steps 0-4,539 | identical |
+
+**GPU time** (`[gpu]` command-buffer average, 10 s windows from the third after the race setup, 13 windows a run; M1 Pro;
+one run each, so differences under about 0.3 ms are within the window spread):
+
+| Choice | 1x | 4x |
+|---|---|---|
+| Defaults (Blur On, Reflections On) | 3.79 ms | 14.25 ms |
+| Motion Blur Off | 3.77 ms | 14.01 ms |
+| Car Reflections Every frame | 3.95 ms | 14.35 ms |
+
+Not proven: the title's exact speed-to-weight rule (only the observed weights above); how the blur
+looks on an Xbox (no capture); the 0.1.5 build at speed (its scripted run never passed 55 mph without the step-keyed
+pad); the reflection's smoother motion with Every frame is seen only as fresher faces in stills, not judged in motion.

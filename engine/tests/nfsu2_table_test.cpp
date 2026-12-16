@@ -27,6 +27,7 @@ volatile int nv2a_mtl_fps_overlay, nv2a_mtl_fps_corner, nv2a_mtl_fps_size;
 volatile float nfsu2_detail_distance = -1.0f;
 volatile int nfsu2_wide_view = -1;
 volatile int nfsu2_fps60_want = -1;
+volatile int nv2a_mtl_no_speed_blur = -1;
 static std::string g_picture;
 void nfsu2_picture_set(const char *screen) { g_picture = screen; }
 }
@@ -83,7 +84,7 @@ int main() {
       CHECK(r.get && r.set);
     }
   }
-  CHECK(n == 17);
+  CHECK(n == 18);
   CHECK(sections.count(OV_GRAPHICS) && sections.count(OV_SOUND) && sections.count(OV_CONTROLS) && !sections.count(OV_OTHER));   // Other: the core's own rows
   CHECK(sections.count(OV_TWEAKS));
 
@@ -147,6 +148,25 @@ int main() {
     row_choose(wv, 1);
     CHECK(nfsu2_wide_view == 1);
   }
+  {   // motion blur: the game's own blur (On) by default, Off drops its composite in the renderer, live
+    const OverlayRow *mb = find("Motion Blur");
+    CHECK(mb && !mb->restart && !mb->tweak && mb->n == 2 && std::string(mb->choices[0]) == "Off");
+    CHECK(std::string(mb->choices[1]) == "On" && mb->def == 1 && std::string(mb->key) == "NFSU2_MOTION_BLUR");
+    row_choose(mb, 0);
+    CHECK(nv2a_mtl_no_speed_blur == 1 && std::string(getenv("NFSU2_MOTION_BLUR")) == "0");
+    row_choose(mb, 1);
+    CHECK(nv2a_mtl_no_speed_blur == 0 && std::string(getenv("NFSU2_MOTION_BLUR")) == "1");
+  }
+  {   // car reflections: Off, the game's own (On, the default), every face every frame; the game's rows keep the value
+    const OverlayRow *cr = find("Car Reflections");
+    CHECK(cr && !cr->restart && !cr->tweak && cr->n == 3 && cr->def == 1);
+    CHECK(std::string(cr->choices[0]) == "Off" && std::string(cr->choices[1]) == "On" &&
+          std::string(cr->choices[2]) == "Every frame");
+    row_choose(cr, 2);
+    CHECK(g_opt[0] == 2);                                   // OPT_REFLECTIONS
+    row_choose(cr, 1);
+    CHECK(g_opt[0] == 1);
+  }
   row_choose(find("Show FPS"), 1);
   CHECK(nv2a_mtl_fps_overlay == 1);
   {   // the counter's corner and size: rising order, the old look (top left) first, Medium by default and Large = the old size
@@ -185,7 +205,7 @@ int main() {
   static const char *const defaults[][2] = {
     {"Display mode", "Full Screen"}, {"Resolution Scale", "4x"}, {"Picture", "16:9"}, {"Show FPS", "Off"}, {"FPS Corner", "Top left"}, {"FPS Size", "Medium"},
     {"Anti-Aliasing", "On"}, {"Anisotropic Filtering", "16x"}, {"Square Pixels", "On"}, {"Car Reflections", "On"},
-    {"Detail Distance", "4x"},
+    {"Detail Distance", "4x"}, {"Motion Blur", "On"},
     {"Gamma", "Original"}, {"Effects", "Off"}, {"Master Volume", "100%"}, {"60 fps", "Off"},
     {"Keyboard as Controller", "Without a controller"}};
   for (const auto &d : defaults) {

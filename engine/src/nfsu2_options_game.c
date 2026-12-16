@@ -30,7 +30,7 @@ typedef struct {
 } Row;
 
 static const Row s_rows[ROW_TOTAL] = {
-    { "Car Reflections:",   2, { "Off", "On" },                         { 0, 1 } },
+    { "Car Reflections:",   3, { "Off", "On", "Every frame" },          { 0, 1, 2 } },
     { "Resolution Scale:", 10, { "1x", "1.5x", "2x", "2.5x", "3x", "4x", "5x", "6x", "7x", "8x" },
                             { 100, 150, 200, 250, 300, 400, 500, 600, 700, 800 } },
     { "Anti-Aliasing:",     2, { "Off", "On" },                         { 0, 1 } },
@@ -53,11 +53,19 @@ int nfsu2_reflections_on(void) { return s_choice[ROW_REFLECT] != 0; }
 
 static int value_of(int row) { return s_rows[row].value[s_choice[row]]; }
 
+
 static void apply_reflections(void)
 {
 #if HAVE_VIDEO_ROWS
-    nv2a_vk_cube_maps = value_of(ROW_REFLECT);
+    nv2a_vk_cube_maps = value_of(ROW_REFLECT) != 0;
 #endif
+    nfsu2_refl_faces_every_frame(value_of(ROW_REFLECT) == 2);
+}
+
+static const char *reflections_text(void)
+{
+    static const char *const say[] = { "off", "on", "on, every face every frame" };
+    return say[s_choice[ROW_REFLECT]];
 }
 
 static void apply_scale(void)
@@ -81,11 +89,11 @@ static void log_state(void)
 #if HAVE_VIDEO_ROWS
     fprintf(stderr, "[options] car reflections %s, resolution scale %d%%%s, anti-aliasing %s, "
                     "anisotropic %dx, square pixels %s\n",
-            s_choice[ROW_REFLECT] ? "on" : "off", value_of(ROW_SCALE),
+            reflections_text(), value_of(ROW_SCALE),
             nv2a_vk_scale_pct == 0 ? " (RECOMP_GL_SCALE)" : "",
             s_choice[ROW_AA] ? "on" : "off", value_of(ROW_ANISO), s_choice[ROW_SQUARE] ? "on" : "off");
 #else
-    fprintf(stderr, "[options] car reflections %s\n", s_choice[ROW_REFLECT] ? "on" : "off");
+    fprintf(stderr, "[options] car reflections %s\n", reflections_text());
 #endif
 }
 
@@ -123,7 +131,7 @@ static void read_file(void)
     while (fgets(line, sizeof line, f)) {
         const char *v;
         int c;
-        if (!strncmp(line, "reflections=", 12))      s_choice[ROW_REFLECT] = line[12] != '0';
+        if (!strncmp(line, "reflections=", 12))      s_choice[ROW_REFLECT] = line[12] == '0' ? 0 : line[12] == '2' ? 2 : 1;
         else if (!strncmp(line, "fxaa=", 5))         s_choice[ROW_AA] = line[5] != '0';
         else if (!strncmp(line, "square=", 7))       s_choice[ROW_SQUARE] = line[7] != '0';
         else if (!strncmp(line, "aniso=", 6)) {

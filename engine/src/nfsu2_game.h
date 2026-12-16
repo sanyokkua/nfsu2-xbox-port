@@ -24,6 +24,7 @@ const char *nfsu2_row_label(int row);
 const char *nfsu2_row_text(int row);     /* text of the current choice */
 void nfsu2_row_step(int row, int dir);   /* dir +1 / -1, wraps; applies, saves, logs */
 int  nfsu2_reflections_on(void);
+void nfsu2_refl_faces_every_frame(int on);   /* nfsu2_hooks.c: every reflection face each frame, or the disc's schedule */
 
 /* ---- host helpers (nfsu2_host.c) ---- */
 const char *nfsu2_game_dir(void);        /* NFSU2_GAME_DIR, else "game" */

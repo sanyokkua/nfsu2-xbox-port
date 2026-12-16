@@ -91,11 +91,12 @@ At the bottom: **Reset page**, **Close** and **Quit Game**.
 | Display | Display | Window, Full Screen | at once (F11 also switches it, for this run) |
 | | Resolution Scale | 1x, 1.5x, 2x, 2.5x, 4x (default) | at once |
 | | Frame Rate | 60 fps (default), 120 fps, 30 fps (the Xbox's) | after a restart (the row says "restart") |
-| Graphics | Anti-Aliasing, Anisotropic Filtering, Square Pixels, Car Reflections | On/Off, Off-16x | at once |
+| Graphics | Anti-Aliasing, Anisotropic Filtering, Square Pixels | On/Off, Off-16x | at once |
+| | Car Reflections | Off, On (default, the Xbox's: some sides of the reflection every other frame), Every frame (all six sides each frame) | at once |
 | | Draw Distance | Normal (the original), Far (x2) | at once |
 | | Gamma | Original, Modern (brighter), Warm | at once |
 | | Effects | Bloom (default), Bloom + Ambient Occlusion, Off | at once |
-| | Motion Blur | Off (default), On | at once |
+| | Motion Blur | Off, On (default, the game's own speed blur) | at once |
 | Audio | Master Volume | 0-100% (50% default) | at once |
 | Input | Vibration | Off, 10-100% | at once |
 | | Keyboard as Controller | Without a controller (default), Always, Off | after a restart |
