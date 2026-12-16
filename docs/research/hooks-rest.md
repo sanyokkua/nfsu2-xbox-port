@@ -16,7 +16,9 @@ disassembly, not seen run.
   own "cannot play" message (thiscall `sub_00166300` on the front end `0x406C60`, message `0xC3960EB9`, 0, as
   `sub_0016CD70` does). Once per movie, armed again by the next file name or decoder. The A level comes from the
   title's own pad reads (`sub_00337EEC`, XINPUT_STATE +6), so pads, keyboard and scripts all count.
-  Skipped: ealogo, THX_LOGO, FMVOpening [log]. No progress bar: the renderer has no hook for one. `NFSU2_SKIP=0` off.
+  Skipped: ealogo, THX_LOGO, FMVOpening [log, runs hooks-ui1..ui4]. PSA and the career's first story movie
+  (`scene01.vp6`) end on an A press by the title's own rule, before the 1.5 s hold [log]. No progress bar: the renderer
+  has no hook for one. `NFSU2_SKIP=0` off.
 
 ## Volumes
 
@@ -25,7 +27,10 @@ disassembly, not seen run.
   Audio slider and from the profile load (`sub_00141070`, return `0x00141262`) [inferred]. The manager keeps a pointer
   to the block (+0x38, set in `sub_00076AE0`) and reads it live (`0x132C32`) [inferred].
 - Kept in `nfsu2x_options.txt` as `volume_speech|menu|game|effects|engine|tires=<0..1>`. A slider change saves [log];
-  the saved levels go back in at the profile load and, for a player without a profile, once at start [log].
+  the saved levels go back in once at start, at the first frame where the audio manager exists and the block holds
+  the defaults (non-zero), through `sub_00076A70` as a slider does [log: "(from the file, at start)"; shot: menu music
+  at 80 % after a restart]. The hand-over at a profile load (return `0x00141262`) is written but not seen run (no
+  saved profile was loaded in these runs).
   The installer renames the 0.1.5 lines (`menu_music` ...) to these keys.
 
 ## Options > Video rows
@@ -38,6 +43,16 @@ disassembly, not seen run.
 - Text: the title's lookup `sub_001105C0` (hash in edx) answers the port's own hashes `0x4E465300 + n` with strings in
   guest memory; Off/On are the title's `0xCCFA`/`0x63C`. No language-chunk patch.
 - Each row changes the same value as the settings menu (scale and reflections through `nfsu2_option_set`, Picture
-  through the menu's own row), live [shot]; a change in the settings menu shows in the game's row at the next frame.
+  through the menu's own row), live [shot]; a change in the settings menu shows in the game's row at the next frame
+  [shot]. The rows are forgotten when the screen's list frees them (`sub_0012B7E0`); leaving and opening the screen
+  three times showed no fault [log].
 - Not offered: Vibration (no rumble scale in this runtime, and no settings-menu row), Anti-Aliasing, Anisotropic and
   Square Pixels (settings menu only).
+
+## Free roam (career start)
+
+- Career from the main menu, new profile, `scene01.vp6`, then the world at the Bayview speedway car park (flow 6):
+  driving at 47 mph in second gear [shot], 30.0 frames a second over 27 s and 30.2 over 5 s (frame counter against
+  wall clock) [log]; one 207 ms hitch at the world's first frame (13 shader programs compiled) [log]; no fault in
+  4 minutes. The dpad opens the phone (SMS) screen, as on the Xbox. Not checked: a career race, long drives across
+  the map, streaming in other districts.
