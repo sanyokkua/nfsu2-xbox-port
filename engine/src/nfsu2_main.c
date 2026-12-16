@@ -39,8 +39,8 @@ void xbox_gil_leave(void);
 
 static void dump_guest_state(void)
 {
-    fprintf(stderr, "  guest: eax=%08X ecx=%08X edx=%08X ebx=%08X\n         esi=%08X edi=%08X esp=%08X\n",
-            g_eax, g_ecx, g_edx, g_ebx, g_esi, g_edi, g_esp);
+    fprintf(stderr, "  guest registers now: eax %08X, ecx %08X, edx %08X, ebx %08X, esi %08X, edi %08X, "
+                    "esp %08X\n", g_eax, g_ecx, g_edx, g_ebx, g_esi, g_edi, g_esp);
     if (g_esp >= XBOX_STACK_BASE && g_esp < XBOX_STACK_BASE + XBOX_STACK_SIZE) {
         const uint32_t *sp = (const uint32_t *)((uintptr_t)g_xbox_mem_offset + g_esp);
         uint32_t words = (XBOX_STACK_BASE + XBOX_STACK_SIZE - g_esp) / 4;

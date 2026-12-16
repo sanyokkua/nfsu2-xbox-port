@@ -886,7 +886,7 @@ static void movie_hold_check(uint32_t decoder, double now)
     }
     on_screen = MEM32(MOVIE_ON) != 0 && MEM32(MOVIE_STATE) == 1;
     if (nfsu2_skip_tick(&s_skip, on_screen, movie_pad_level(now), now, &progress)) {
-        fprintf(stderr, "[movie] A held 1.5 s: %s skipped\n", s_movie[0] ? s_movie : "movie");
+        fprintf(stderr, "[movie] skipping %s: A was held down for 1.5 s\n", s_movie[0] ? s_movie : "the movie");
         movie_end_now();
     }
 }
@@ -929,7 +929,7 @@ void sub_00129610(void)
         s_movie[i] = (char)MEM8(buf + (uint32_t)i);
     s_movie[i] = 0;
     nfsu2_skip_arm(&s_skip);
-    fprintf(stderr, "[movie] %s\n", s_movie);
+    fprintf(stderr, "[movie] next file: %s\n", s_movie);
 }
 
 /* ---- the game's volume levels ----------------------------------------------------------------------------------
