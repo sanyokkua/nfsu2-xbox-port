@@ -302,8 +302,8 @@ To back up your progress, copy `saves/`. To remove the game, use **Remove** in t
   driven by a script; the same steps in headless mode were.
 - **Picture:** Screen was checked on a 1.547 display only; 16:10 and displays wider than 16:9 (which get bars) were not
   run. Under Hor+ the culling at the picture's edges while driving and the cut scenes were not checked.
-- **Detail Distance** keeps finer models farther out (measured in the game's own size test), but no frame was found where
-  the change is visible; objects still swap to simpler models in the distance, as on the Xbox.
+- **Detail Distance** moves the model swaps farther out (seen on a taxi ahead in a race), but objects still swap to
+  simpler models in the distance, as on the Xbox; only a few places were compared.
 - **Performance was measured on one M1 Pro.** Resolution Scale above 4x needs a fast Mac (see [Performance](#performance)).
 - **Settings checked only in part** ([docs/settings-audit.md](docs/settings-audit.md)): Display mode, Show FPS, Master
   Volume and Reset all settings use code proven in the NFS Underground port, not re-run here; Keyboard as Controller Off
