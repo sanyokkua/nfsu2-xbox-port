@@ -644,14 +644,17 @@ static void picture_frame(void)
     }
 }
 
-/* Wide view (overlay row "Wide view", NFSU2_WIDE_VIEW: 0 the title's own widescreen, 1 Hor+, the default).
+/* Wide view (overlay row "Wide view", NFSU2_WIDE_VIEW: 0 the title's own widescreen, the
+ * default, 1 Hor+). Hor+ changes the race slightly: replays of one drive at two shapes under Hor+ part after 2,500 to
+ * 4,500 race steps (a traffic car's position in its last bits), while under the title's own view every shape gives the
+ * same race. The wider view is also what the title's checks of what is on screen use.
  * The title's own widescreen is Vert-: the 4:3 horizontal angle, less vertical. Hor+ keeps the title's 4:3 vertical
  * angle at every shape and a horizontal angle whose tangent grows by shape x 3/4.
  * The projection builder reads the camera's angle word ([[view+0x40]+0xC4], 65536 a turn) twice: at 0x000A34EC for
  * the horizontal angle (word x 1.1 for player views x 0.5) and at 0x000A351B for the vertical one (word x ratio x 0.5).
  * The word is widened for the first read and put back before the second, where the ratio is the title's 4:3 one; the
  * focal length used for detail (sub_000A33A0 at 0x000A35A5) reads the original word. Read on every projection. */
-volatile int nfsu2_wide_view = 1;
+volatile int nfsu2_wide_view = 0;
 
 static int hor_plus(void)
 {

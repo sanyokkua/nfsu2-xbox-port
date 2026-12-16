@@ -141,10 +141,10 @@ int main() {
     row_choose(dd, 2);
     CHECK(nfsu2_detail_distance == 4.0f);
   }
-  {   // wide view: the game's own first, Hor+ by default, live
+  {   // wide view: the game's own first and the default (Hor+ changes which cars the game sees), live
     const OverlayRow *wv = find("Wide view");
     CHECK(wv && !wv->restart && !wv->tweak && wv->n == 2 && std::string(wv->choices[0]) == "Game's own");
-    CHECK(std::string(wv->choices[1]) == "Hor+" && wv->def == 1 && std::string(wv->key) == "NFSU2_WIDE_VIEW");
+    CHECK(std::string(wv->choices[1]) == "Hor+" && wv->def == 0 && std::string(wv->key) == "NFSU2_WIDE_VIEW");
     row_choose(wv, 0);
     CHECK(nfsu2_wide_view == 0 && std::string(getenv("NFSU2_WIDE_VIEW")) == "0");
     row_choose(wv, 1);

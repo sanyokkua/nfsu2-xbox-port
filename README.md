@@ -193,7 +193,7 @@ Keys can be changed in the settings menu (Controls: choose a control, press Acce
 | Graphics | Display mode | Window, **Full Screen** (F11 also switches it, for this run) |
 | | Resolution Scale | 1x, 1.5x, 2x, 2.5x, 3x, **4x**, 5x, 6x, 7x, 8x. On an M1 Pro 6x still holds the game's 30 fps; 8x does not (about 29.4: the game runs about 2 % slower) |
 | | Picture | 4:3 (the Xbox's), **16:9**, Screen (your display's shape, up to 16:9: no bars on a 16:10 Mac). Never cut |
-| | Wide view | Game's own (the Xbox's 16:9: the 4:3 width with less above and below), **Hor+** (the 4:3 height with more at the sides). Only at 16:9 and Screen |
+| | Wide view | **Game's own** (the Xbox's 16:9: the 4:3 width with less above and below), Hor+ (the 4:3 height with more at the sides; races can come out slightly different). Only at 16:9 and Screen |
 | | Show FPS | **Off**, On (also **Cmd+Option+F**): frames shown each second on top, the slowest frame of that second in milliseconds below |
 | | FPS Corner, FPS Size | **Top left**, top right, bottom left, bottom right; Small, **Medium**, Large |
 | | Anti-Aliasing | Off, **On** |
@@ -302,6 +302,10 @@ To back up your progress, copy `saves/`. To remove the game, use **Remove** in t
   driven by a script; the same steps in headless mode were.
 - **Picture:** Screen was checked on a 1.547 display only; 16:10 and displays wider than 16:9 (which get bars) were not
   run. Under Hor+ the culling at the picture's edges while driving and the cut scenes were not checked.
+- **Wide view Hor+ changes races slightly**: the game handles the cars it can see a little differently from the ones it
+  can't, and Hor+ shows more at the sides. A replay of one recorded drive comes out the same at every picture shape
+  with the game's own view, but not under Hor+ (the cars part after about 40 to 75 seconds). The physics are the same.
+  Hor+ is a choice; the game's own view is the default.
 - **Detail Distance** moves the model swaps farther out (seen on a taxi ahead in a race), but objects still swap to
   simpler models in the distance, as on the Xbox; only a few places were compared.
 - **Performance was measured on one M1 Pro.** Resolution Scale above 4x needs a fast Mac (see [Performance](#performance)).

@@ -25,7 +25,8 @@ and your saves and settings stay.
   stops. Choose Resume Race to drive on. This now includes the start countdown: opened during the race intro, the menu
   pauses the game as soon as the countdown begins (the intro itself ignores the pause). Outside a race the game is left
   alone.
-- **New rows:** **Wide view** (Game's own, or **Hor+** by default: the 4:3 height with more at the sides); **Detail
+- **New rows:** **Wide view** (**Game's own** by default, or Hor+: the 4:3 height with more at the sides; Hor+ makes races
+  come out slightly different, because the game handles the cars it can see differently); **Detail
   Distance** (Original to 8x: detailed models stay farther away); **Motion Blur** (the game's own speed blur, On or Off);
   **Car Reflections: Every frame** (all six sides of the reflection each frame); **Show FPS** with its corner and size;
   **Keyboard as Controller**, with keys you can change and a test for the controller and the keys.

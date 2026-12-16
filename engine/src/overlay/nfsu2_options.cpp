@@ -146,8 +146,9 @@ static const OverlayRow g_rows[] = {
    "Chooses how 16:9 and Screen widen the picture. Game's own is the Xbox's widescreen: the 4:3 width with less above "
    "and below. Hor+ keeps the full 4:3 height and adds more at the sides.",
    "Hor+ shows more of the street and keeps the car at its 4:3 size. Game's own shows the car bigger, exactly as the Xbox did.",
-   "None. It only matters at 16:9 and Screen; 4:3 is always the Xbox's own picture. The race itself does not change.",
-   k_wide_view, COUNT(k_wide_view), 1, 0, 0, "NFSU2_WIDE_VIEW", k_01, apply_wide_view, 0, 0, 0, 0, 0},
+   "Hor+ shows more traffic at the sides, and the game handles cars it can see a little differently, so a race can come "
+   "out slightly different. The physics stay the same. Only at 16:9 and Screen; 4:3 is always the Xbox's own picture.",
+   k_wide_view, COUNT(k_wide_view), 0, 0, 0, "NFSU2_WIDE_VIEW", k_01, apply_wide_view, 0, 0, 0, 0, 0},
   {OV_GRAPHICS, 0, "Show FPS",
    "Shows two numbers in a corner: the top one is the frames shown each second, the bottom one is the slowest frame of that second, in milliseconds.",
    "Small numbers with a thin dark outline, no box. At the Xbox's 30 pictures a second the slowest frame is about 33 ms; 60 pictures a second is about 17 ms.",
