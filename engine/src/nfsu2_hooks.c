@@ -111,28 +111,25 @@ void nv2a_pb_trap_taken(void);
 
 #define DUMMY_RETURN    0x001C69BEu   /* int3 padding: the return address of calls made from here */
 
-/* Call a lifted function: push the arguments last to first, then a return address (`from`: the title's own call site
- * for the same call, else the padding address); cdecl callers drop them. */
-static void guest_call_cdecl_from(void (*fn)(void), uint32_t from, int nargs, const uint32_t *args)
+/* Call a lifted function with DUMMY_RETURN as its return address: push the arguments last to first, then that address.
+ * No function called this way looks at its return address: the title's own code (below 0x221000) has no load from
+ * [ebp+4] and no `mov reg, [esp]`, and none of them is one of this file's hooks that key on their caller. cdecl: the
+ * caller drops the arguments. */
+static void guest_call_cdecl(void (*fn)(void), int nargs, const uint32_t *args)
 {
     for (int i = nargs - 1; i >= 0; i--)
         PUSH32(esp, args[i]);
-    PUSH32(esp, from);
+    PUSH32(esp, DUMMY_RETURN);
     fn();
     esp += 4u * (uint32_t)nargs;
 }
 
-static void guest_call_cdecl(void (*fn)(void), int nargs, const uint32_t *args)
-{
-    guest_call_cdecl_from(fn, DUMMY_RETURN, nargs, args);
-}
-
 /* thiscall: the callee pops its own arguments. */
-static void guest_call_this(void (*fn)(void), uint32_t self, uint32_t from, int nargs, const uint32_t *args)
+static void guest_call_this(void (*fn)(void), uint32_t self, int nargs, const uint32_t *args)
 {
     for (int i = nargs - 1; i >= 0; i--)
         PUSH32(esp, args[i]);
-    PUSH32(esp, from);
+    PUSH32(esp, DUMMY_RETURN);
     ecx = self;
     fn();
 }
@@ -855,12 +852,8 @@ static unsigned movie_pad_level(double now)
 
 static void movie_end_now(void)
 {
-    uint32_t keep_eax = eax, keep_ecx = ecx, keep_edx = edx;
-    PUSH32(esp, 0);
-    PUSH32(esp, FE_MOVIE_END);
-    PUSH32(esp, 0x0016CD8Eu);          /* as from sub_0016CD70 */
-    ecx = FE_OBJECT;
-    sub_00166300();                    /* thiscall: pops its two arguments */
+    uint32_t keep_eax = eax, keep_ecx = ecx, keep_edx = edx, args[2] = { FE_MOVIE_END, 0 };
+    guest_call_this(sub_00166300, FE_OBJECT, 2, args);
     eax = keep_eax;
     ecx = keep_ecx;
     edx = keep_edx;
@@ -990,7 +983,7 @@ static void volume_frame(void)
         return;
     uint32_t keep_eax = eax, keep_ecx = ecx, keep_edx = edx;
     s_volume_at_start = 1;
-    guest_call_this(sub_00076A70, mgr, DUMMY_RETURN, 1, &block);
+    guest_call_this(sub_00076A70, mgr, 1, &block);
     s_volume_at_start = 0;
     eax = keep_eax;
     ecx = keep_ecx;
@@ -1121,12 +1114,12 @@ static void vrow_show(uint32_t row, int k)
     uint32_t args[2];
     args[0] = MEM32(row + 0x2C);
     args[1] = vrow_label(k);
-    guest_call_cdecl_from(sub_00118BF0, 0x000B51B1u, 2, args);
+    guest_call_cdecl(sub_00118BF0, 2, args);
     s_vrow_live[k] = row;
     s_vrow_shown[k] = vrow_get(k);
     args[0] = MEM32(row + 0x30);
     args[1] = vrow_value(k, s_vrow_shown[k]);
-    guest_call_cdecl_from(sub_00118BF0, 0x000B51CEu, 2, args);
+    guest_call_cdecl(sub_00118BF0, 2, args);
 }
 
 /* Once a frame (game thread): a row on screen whose value was changed elsewhere (the settings menu) shows it. */
@@ -1180,7 +1173,7 @@ void sub_000B5140(void)
     next = nfsu2_menu_step(msg, now, vrow_count(k));
     if (next != now)
         vrow_set(k, next);
-    guest_call_this(sub_0012B3B0, row, 0x000B5171u, 1, &msg);
+    guest_call_this(sub_0012B3B0, row, 1, &msg);
     vrow_show(row, k);
     esp += 12;
 }
@@ -1195,7 +1188,7 @@ static void vrow_add(uint32_t screen, int k)
             return;
         memcpy((void *)XBOX_PTR(s_vrow_table[k]), (const void *)XBOX_PTR(SPEEDO_VTABLE), VTABLE_BYTES);
     }
-    guest_call_cdecl_from(sub_0003ED50, 0x000CEAD4u, 1, &size);
+    guest_call_cdecl(sub_0003ED50, 1, &size);
     row = eax;
     if (!row)
         return;
@@ -1204,23 +1197,23 @@ static void vrow_add(uint32_t screen, int k)
     lists[2] = screen + 0x118;
     lists[3] = screen + 0x120;
     lists[4] = 1;
-    guest_call_this(sub_0012AF20, row, 0x000CEB0Cu, 5, lists);
+    guest_call_this(sub_0012AF20, row, 5, lists);
     MEM32(row) = s_vrow_table[k];
     add[0] = row;
     add[1] = 1;
-    guest_call_this(sub_0015B2E0, screen, 0x000CEB23u, 2, add);
+    guest_call_this(sub_0015B2E0, screen, 2, add);
 }
 
 static void hide_object(uint32_t screen, uint32_t name)
 {
     uint32_t args[2];
-    guest_call_cdecl_from(sub_001160C0, 0x000CE9A5u, 1, &name);
+    guest_call_cdecl(sub_001160C0, 1, &name);
     args[0] = MEM32(screen + 4);
     args[1] = eax;
-    guest_call_cdecl_from(sub_00144310, 0x000CE9ACu, 2, args);
+    guest_call_cdecl(sub_00144310, 2, args);
     if (eax) {
         args[0] = eax;
-        guest_call_cdecl_from(sub_00118CE0, 0x000CE918u, 1, args);
+        guest_call_cdecl(sub_00118CE0, 1, args);
     }
 }
 
