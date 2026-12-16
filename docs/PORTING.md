@@ -42,7 +42,7 @@ overlay. So for NFSU2 (branch `migrate/kit-0.2.0`):
 | Lifter | NFSU1's lifter, two new seeds, one reviewed misdecode | [18](#18-lifter-and-stubs-2026-12-15) |
 | Game clock | the Xbox's step lock, the 60 fps tweak, 120 dropped | [19](#19-game-clock-xbox-step-lock-2026-12-15) |
 | Determinism | proof tools; extras proof-only | [20](#20-determinism-2026-12-15-to-2026-12-16) |
-| Pause | the menu pauses a driven race | [21](#21-pause-the-settings-menu-pauses-a-race-2026-12-15) |
+| Pause | the menu pauses a driven race (not the start countdown: open) | [21](#21-pause-the-settings-menu-pauses-a-race-2026-12-15) |
 | Picture | 4:3, 16:9, Screen; Wide view (Hor+) | [22](#22-picture-shape-and-wide-view-2026-12-15) |
 | Detail Distance | scenery size test and car LOD tables | [23](#23-detail-distance-2026-12-15) |
 | Settings menu | the kit's overlay, every row live | [24](#24-every-setting-live-2026-12-16), [settings-audit.md](settings-audit.md) |
@@ -541,8 +541,8 @@ counter, floor, random state, all 16 cars' 12 words):
 - Rates from race step 300: 30.000 steps a second, flips 0 late and 0 dropped; the simulation runs at 1.0039 x wall time
   on the Mac's 60.00 Hz vblank (the Xbox, 59.94 Hz: 1.0029 x).
 - 60 against 30 (same seed, same input mapped to sim time): wall speed 0.39 % slower; every car identical through the
-  intro and on the grid up to race step 200; the one AI car that hit nobody in either run reaches 100 km/h 2.6 % later
-  (8.341 s against 8.131 s) and drives its first lap 0.46 % faster (144.76 s against 145.43 s). The race then diverges
+  intro and on the grid up to race step 200; the one AI car that hit nobody in either run reaches 60 km/h 5.9 % later
+  and 100 km/h 2.6 % later (8.341 s against 8.131 s): the cars take about 3 to 6 % longer to reach those speeds and drives its first lap 0.46 % faster (144.76 s against 145.43 s). The race then diverges
   completely after the first contact (about 14.5 s in), which measures chaos, not a physics bias
   (research/step-lock-60.md section 2a).
 - Determinism: section 20.
@@ -605,9 +605,16 @@ watchdog is not ported: no code in this XBE references its timer word, and the p
 - opened again in the title's pause: `stopped: paused or finished`, no second Start;
 - sent and taken twice more in the same run.
 
-**Not proven.** The results screen, split screen, Career races; a race without an intro sequence (if any) would count as
-driving from the load, and the menu in its countdown would send Start (the title's pause accepts it); that NFSU2 never
-loses a timer firing.
+Settings audit ([settings-audit.md](settings-audit.md) section 5): opened while driving at race step 8400, the race
+clock stopped at 7394 and the player car and the random state did not change for about 80 s, through two more
+openings.
+
+**Open.** **The start countdown is not paused:** opened at race step 250 (the green light at 330) the decision says
+`not driving (flow 6, race clock 0, not started)` (which of the two inputs keeps it at 0 there was not traced), so no Start is sent and the
+countdown runs on; kept open past the green light, the race starts without the player. Sending Start there needs proof
+that the title accepts a pause in the countdown.
+
+**Not proven.** The results screen, split screen, Career races; that NFSU2 never loses a timer firing.
 
 ## 22. Picture shape and Wide view (2026-12-15)
 
@@ -655,12 +662,18 @@ model and cut-off holds that many times as far. Cars: the nine LOD table floats 
 divided by the factor (checked against the original values first; Original writes them back bit-exact).
 
 **Evidence** (Resort Loop grid, the title's pause up, x1 -> x8 -> x1 on the row): `[lod]` lines per 60 frames: at x8
-about 39,000 more scenery sizes pass the highest cut-off; back at x1 the scaled sizes equal the title's own. Drawing only:
-the step logs are identical with the settings changed (section 20 covers scale and picture; <!-- AUDIT: Detail Distance
-step-log result and the default -->).
+about 39,000 more scenery sizes pass the highest cut-off; back at x1 the scaled sizes equal the title's own. Settings
+audit (2026-12-16, [settings-audit.md](settings-audit.md) section 3):
+- **Drawing only:** the step logs at Original, 4x and 8x are identical over 4,775 race steps (all 16 cars, the random
+  state, the clocks), every racer past lap 1.
+- **Swaps move out:** at race step 4000 a taxi about 40 m ahead is the coarse model at Original (no plate, no lettering)
+  and the detailed one at 4x and 8x; the fountain's lights behind the fence are fuller at 4x and 8x. At race step 700
+  nothing visible changed.
+- **Cost:** GPU p50 11.6 / 10.9 / 9.0 ms (Original / 4x / 8x, three runs each), the same 458 MB of Metal memory: no
+  difference above the 2-3 ms spread of identical runs.
+- **Default: 4x stays.**
 
-**Not proven.** No frame shows a visible model swap at the places tried (the finer and coarser models look the same
-there); the scenery size's scale (A at `[object+0x80]`) was not traced to its writer.
+**Not proven.** The scenery size's scale (A at `[object+0x80]`) was not traced to its writer; 2x and 6x were not run.
 
 ## 24. Every setting live (2026-12-16)
 
@@ -674,7 +687,15 @@ Scale, Anti-Aliasing, Anisotropic Filtering, Square Pixels and Car Reflections a
 next race during one. Defaults go back to the Xbox's own where 0.1.x had changed them: car LOD and its switching
 distances, the reflection's face schedule, Effects Off, Master Volume 100 %.
 
-**Evidence.** Per row: [settings-audit.md](settings-audit.md). <!-- AUDIT: summary of the audit (rows proven, found and fixed, open) -->
+**Evidence.** Per row: [settings-audit.md](settings-audit.md) (2026-12-16). Every row's step log is identical with the
+row changed (4,773-4,775 race steps of the seeded proof race), and its effect is shown by frame pairs at fixed race
+steps; in run `audit-live` each Graphics row was changed one step and back in a paused race and logged. Found and fixed:
+the D-pad was labelled "Steer" (NFSU2 steers with the left stick by default), NFSU1's speed line on Resolution Scale, the
+60 fps acceleration figure, the keyboard help, the Show FPS colour rule, and `tools/bench.sh` (it could not mark an NFSU2
+race). Open: the menu opened during the start countdown does not pause the game (section 21). Partly proven: Display
+mode, Show FPS, Master Volume and Reset all (shared code proven in NFSU1, not re-run here); Keyboard as Controller Off
+and Always; the race functions of most pad buttons (no NFSU2 controller screen found to check them against); the game's
+Options > Video rows and the installed save layout were not reached in the audit (section 27 and 28 have them).
 
 ## 25. Movies and the hold-A skip (2026-12-16)
 
@@ -755,7 +776,40 @@ script; loading a real 0.1.5 profile in the game after the update (the files are
 
 ## Performance
 
-<!-- AUDIT: the bench ladder: date, binary, Mac and display, method (tools/bench.sh, warm-up and timed runs, race part only), the table (stage, fps, p50/p95/p99/max ms, stutters, GPU ms, memory), what it shows, what was not measured -->
+Measured on 2026-12-16 ([settings-audit.md](settings-audit.md) section 4) on a MacBook Pro M1 Pro, macOS 27, the
+built-in display, a window, on AC power. Method: `tools/bench.sh` (rewritten for NFSU2: a race-setup marker, the seeded
+proof race, stages by the settings' own keys, GPU, flip and memory columns), three runs per stage, every stage once a
+round (alternated), each run gated on at least 75 % CPU idle over 3 s; 110 s runs, race part only (after the race setup
+and the seed's 3 s load wait), first race on an empty shader cache. "Raw" = the Xbox's picture (4:3, 1x, no effects, no
+AA, anisotropic or square pixels, Original detail and gamma, the title's own wide view); the effects and detail stages are
+at the defaults (4x, 16:9, AA, 16x, square pixels, Hor+). Median of three runs:
+
+| Stage | fps | frame p50 / p99 ms | GPU p50 / p99 ms | Metal MB | late flips / vblanks given up | footprint MB |
+|---|---|---|---|---|---|---|
+| raw 30 (4:3, 1x) | 30.00 | 33.33 / 33.77 | 2.4 / 3.4 | 336 | 0 / 0 | 347 |
+| 60 fps tweak (1x) | 60.00 after the intro (57.1 whole race) | 16.67 / 17.0-17.8 | 2.6 / 3.6 | 336 | 0 / 0 | 350 |
+| 16:9 (1x) | 30.00 | 33.33 / 33.89 | 2.4 / 3.65 | 322 | 0 / 0 | - |
+| Screen 1.547 (1x) | 30.00 | 33.33 / 34.06 | 2.5 / 3.25 | 327 | 0 / 0 | - |
+| scale 2x | 30.00 | 33.34 / 34.12 | 4.2 / 6.65 | 364 | 0 / 0 | 380 |
+| scale 3x | 30.00 | 33.33 / 34.08 | 7.5 / 11.55 | 415 | 0 / 0 | 435 |
+| scale 4x | 30.00 | 33.33 / 34.08 | 10.8 / 15.9 | 481 | 0 / 0 | 520-540 |
+| scale 6x | 29.99 | 33.34 / 34.36 | 13.4 / 15.8 | 696 | 23 / 0 | 780-820 |
+| scale 8x | 29.43 | 33.34 / 63.2 | 21.7 / 27.75 | 969 | 43 / 68 | 1,198 |
+| effects Off (defaults, 4x) | 30.00 | 33.33 / 34.10 | 10.9 / 14.35 | 458 | 0 / 0 | 488 |
+| effects Bloom | 30.00 | 33.34 / 34.17 | 11.8 / 15.5 | 494 | 0 / 0 | - |
+| effects Bloom + AO | 30.00 | 33.34 / 34.15 | 10.75 / 12.7 | 494 | 0 / 0 | 526 |
+| detail Original (defaults) | 30.00 | 33.34 / 34.02 | 11.6 / 14.5 | 458 | 0 / 0 | - |
+| detail 8x (defaults) | 30.01 | 33.33 / 34.09 | 9.0 / 10.5 | 458 | 0 / 0 | 487 |
+
+What it shows: up to 4x the game holds its 30 (or 60) exactly, with no late flip. 6x still holds 30 (23 late flips caught
+up per run); at 8x the GPU's 21.7 ms median with a p99 of 27.75 ms plus the rest of the frame misses vblanks, and the step
+lock gives them up: the game runs about 2 % slower (29.43 steps a second). The intro of a 60 fps race runs at 30 by design
+(the title's floor of 1/30 during camera sequences, section 19). Memory: the whole game's footprint (graphics included)
+is about 350 MB at 1x, 0.5 GB at the default 4x, 0.8 GB at 6x and 1.2 GB at 8x; the resident set alone is 256-278 MB at
+every scale. GPU figures vary by 2-3 ms between runs of one stage, so Effects and Detail Distance cost nothing measurable.
+
+Not measured: Macs other than the M1 Pro, full screen, external displays, a warm shader cache, 60 fps above 1x, 5x and
+7x.
 
 GPU time of the drawing choices (section 17; `[gpu]` command-buffer average, 13 windows of 10 s a run, one run each):
 
