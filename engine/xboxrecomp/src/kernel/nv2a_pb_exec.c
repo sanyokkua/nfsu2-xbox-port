@@ -3106,6 +3106,8 @@ static void swm_log_wait(uint32_t param, uint64_t *last)
  * rewrite DATA), so they are in place before the interrupt; the lock keeps a
  * handler call from seeing a half-raised trap. The level is re-asserted while
  * waiting, as hardware keeps it, in case the ack thread cleared it. */
+void nv2a_pb_freeze_tick(void);
+
 static void swm_with_hook(uint32_t param)
 {
     uint64_t last = GetTickCount64();
@@ -3123,6 +3125,7 @@ static void swm_with_hook(uint32_t param)
             nv2a_pb_trap_unlock();
         }
         swm_log_wait(param, &last);
+        nv2a_pb_freeze_tick();          /* a held game answers no trap: keep redrawing meanwhile */
         drv_wake_wait();
     }
     xbox_set_irq_line(NV_IRQ_GPU, 0);
@@ -3146,6 +3149,7 @@ static void swm_without_hook(uint32_t param)
     while (*nv_reg(NV_PGRAPH_FIFO) == 2) {
         swm_level();
         swm_log_wait(param, &last);
+        nv2a_pb_freeze_tick();
         SwitchToThread();
     }
     nv_clear(NV_PMC_INTR_0, NV_PMC_PGRAPH);
