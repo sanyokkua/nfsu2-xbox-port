@@ -1051,25 +1051,22 @@ void sub_001105C0(void)
  * The screen (sub_000CE8D0) has one row, Screen Size, and the colour calibration panel. Three rows are added after it,
  * the same rows as in the settings menu, and both always show the same value: Resolution Scale, Picture and Car
  * Reflections. Each is a list row of the kind the Gameplay screen builds (0x54 bytes: sub_0003ED50, then
- * sub_0012AF20 on the screen's +0x100 +0x110 +0x118 +0x120 lists, then sub_0015B2E0 adds it), with a copy of the
- * Speedometer Units row's method table (0x34EFD0, 18 entries) of its own, so the two methods the copy keeps (its
- * message handler sub_000B5140 and its text refresh sub_000B51A0) can tell the port's rows by that table. The panel
- * would cover the new rows: its three objects are hidden. */
+ * sub_0012AF20 on the screen's +0x100 +0x110 +0x118 +0x120 lists, then sub_0015B2E0 adds it), and it gets the
+ * Speedometer Units row's own method table (0x34EFD0), as that row does. Only that table points at the row's message
+ * handler (slot 1, sub_000B5140) and text refresh (slot 3, sub_000B51A0), and the title reaches them only through it
+ * (the handler calls the refresh the same way); both are hooked here and pick out the port's rows by their address,
+ * kept from the moment a row is built until the row's destructor (slot 0, sub_0012B7E0) runs. The panel would cover
+ * the new rows: its three objects are hidden. */
 #define SPEEDO_VTABLE    0x0034EFD0u
-#define VTABLE_BYTES     0x48u
-#define MSG_LEFT         0x9120409Eu
-#define MSG_RIGHT        0xB5971BF1u
 
 enum { VROW_SCALE, VROW_PICTURE, VROW_REFLECT, VROW_N };
-static uint32_t s_vrow_table[VROW_N];      /* guest address of each row's method table copy */
-static uint32_t s_vrow_live[VROW_N];       /* the row on screen (0 when none) and the choice it shows: the settings */
-static int s_vrow_shown[VROW_N];           /* menu can change a value while the screen is up */
+static uint32_t s_vrow_live[VROW_N];       /* each port row's address (0 when none) and the choice it shows: the */
+static int s_vrow_shown[VROW_N];           /* settings menu can change a value while the screen is up */
 
 static int vrow_kind(uint32_t row)
 {
-    uint32_t vt = row ? MEM32(row) : 0;
     for (int k = 0; k < VROW_N; k++)
-        if (vt && vt == s_vrow_table[k])
+        if (row && row == s_vrow_live[k])
             return k;
     return -1;
 }
@@ -1115,7 +1112,6 @@ static void vrow_show(uint32_t row, int k)
     args[0] = MEM32(row + 0x2C);
     args[1] = vrow_label(k);
     guest_call_cdecl(sub_00118BF0, 2, args);
-    s_vrow_live[k] = row;
     s_vrow_shown[k] = vrow_get(k);
     args[0] = MEM32(row + 0x30);
     args[1] = vrow_value(k, s_vrow_shown[k]);
@@ -1127,7 +1123,7 @@ static void vrow_frame(void)
 {
     for (int k = 0; k < VROW_N; k++) {
         uint32_t row = s_vrow_live[k];
-        if (row && MEM32(row) == s_vrow_table[k] && vrow_get(k) != s_vrow_shown[k]) {
+        if (row && vrow_get(k) != s_vrow_shown[k]) {
             uint32_t keep_eax = eax, keep_ecx = ecx, keep_edx = edx;
             vrow_show(row, k);
             eax = keep_eax;
@@ -1137,7 +1133,8 @@ static void vrow_frame(void)
     }
 }
 
-/* thiscall (row; flags), ret 4: the port's rows leave the screen with it. */
+/* thiscall (row; flags), ret 4: the destructor of every list row (slot 0 of their tables). A port row that goes is
+ * forgotten here, before its memory can be handed to another row. */
 void sub_0012B7E0(void)
 {
     for (int k = 0; k < VROW_N; k++)
@@ -1178,16 +1175,11 @@ void sub_000B5140(void)
     esp += 12;
 }
 
+/* The row is known as the port's before sub_0015B2E0 adds it: adding calls its text refresh. */
 static void vrow_add(uint32_t screen, int k)
 {
     uint32_t size = 0x54, row, lists[5], add[2];
 
-    if (!s_vrow_table[k]) {
-        s_vrow_table[k] = xbox_ContiguousAlloc(VTABLE_BYTES, 16);
-        if (!s_vrow_table[k])
-            return;
-        memcpy((void *)XBOX_PTR(s_vrow_table[k]), (const void *)XBOX_PTR(SPEEDO_VTABLE), VTABLE_BYTES);
-    }
     guest_call_cdecl(sub_0003ED50, 1, &size);
     row = eax;
     if (!row)
@@ -1198,7 +1190,10 @@ static void vrow_add(uint32_t screen, int k)
     lists[3] = screen + 0x120;
     lists[4] = 1;
     guest_call_this(sub_0012AF20, row, 5, lists);
-    MEM32(row) = s_vrow_table[k];
+    MEM32(row) = SPEEDO_VTABLE;
+    if (s_vrow_live[k])
+        fprintf(stderr, "[options] Video row %d: the previous one (0x%08X) was never destroyed\n", k, s_vrow_live[k]);
+    s_vrow_live[k] = row;
     add[0] = row;
     add[1] = 1;
     guest_call_this(sub_0015B2E0, screen, 2, add);

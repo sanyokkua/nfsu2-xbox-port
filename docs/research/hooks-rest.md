@@ -36,10 +36,12 @@ disassembly, not seen run.
 ## Options > Video rows
 
 - `sub_000CE8D0` builds Options > Video (Screen Size only, plus the colour calibration panel). Three rows are added
-  after it: Resolution Scale (1x .. 8x), Picture (4:3, 16:9, Screen) and Car Reflections (Off, On), built like the
-  Gameplay screen's rows (`sub_0003ED50(0x54)`, `sub_0012AF20`, `sub_0015B2E0`) with private copies of the Speedometer
-  Units row's method table `0x34EFD0`. Their message (`sub_000B5140`) and refresh (`sub_000B51A0`, thiscall, no stack
-  arguments) methods are wrapped. The calibration panel's three objects are hidden.
+  after it: Resolution Scale (1x .. 8x), Picture (4:3, 16:9, Screen) and Car Reflections (Off, On, Every frame),
+  built like the Gameplay screen's rows (`sub_0003ED50(0x54)`, `sub_0012AF20`, `sub_0015B2E0`) and given the Speedometer Units row's
+  own method table `0x34EFD0`. Only that table holds its message (`sub_000B5140`, slot 1) and refresh (`sub_000B51A0`,
+  slot 3, thiscall, no stack arguments) methods, and the title calls them only through it [inferred: no direct call, no
+  other table]. Both are wrapped and tell the port's rows by their address, kept from the build until the row's
+  destructor (`sub_0012B7E0`, slot 0) [log, run fixrows-after]. The calibration panel's three objects are hidden.
 - Text: the title's lookup `sub_001105C0` (hash in edx) answers the port's own hashes `0x4E465300 + n` with strings in
   guest memory; Off/On are the title's `0xCCFA`/`0x63C`. No language-chunk patch.
 - Each row changes the same value as the settings menu (scale and reflections through `nfsu2_option_set`, Picture
