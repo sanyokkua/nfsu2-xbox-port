@@ -910,6 +910,8 @@ owner's race).
   both frames. The vertex colours themselves hold the light: bright values (`9B8B70`) where street-light pools are baked
   and dark ones (`3D3831`) under the bridges, per vertex of large road triangles. So the hard straight edges follow the
   road mesh's triangle edges, and the lit/dark change is the car passing from baked-lit to baked-dark road.
+- Not instancing: with `RECOMP_VK_INSTANCE=0` the four steps look the same (race matched the owner's). The road pieces
+  are never merged anyway: each has its own vertex address, which the merge requires to be equal.
 - Not the settings: Detail Distance Original, and Hor+ off with effects off, show the same bands. The owner's 0.1.5
   recording (14.37.04, 02:20) also alternates lit and dark road.
 
@@ -922,7 +924,7 @@ band; making fog right needs a check of every scene (0.1.5 had the same gap).
 **Not fixed; not proven:** whether the Xbox shows these edges the same (no console capture), and why 0.1.5's frames look
 softer to the owner at another place. Evidence (scratch, not in the repo): `road-r1420-1600-every6.png`,
 `road-inputs-v0-v1-t2-q-r1474-1504-1529-1590.png`, `road-mux-base-never-always.png`,
-`road-reflection-target-r1474-1590.png`, `road-owner-dd1-wv0.png`.
+`road-reflection-target-r1474-1590.png`, `road-owner-dd1-wv0.png`, `road-instancing-on-off.png`.
 
 ### 30.2 The menu pause is exact
 
