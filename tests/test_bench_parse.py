@@ -78,7 +78,51 @@ class Windows(unittest.TestCase):
 
     def test_format_row(self):
         r = P.parse_log(log(MARK + "\n", HITCH, LOAD, W1))
-        self.assertEqual(P.fields(r), ["60", "16.69", "16.99", "17.2", "79.69", "2", "1", "152"])
+        self.assertEqual(P.fields(r), ["60", "16.69", "16.99", "17.2", "79.69", "2", "1", "152", "NA", "NA", "NA", "NA", "NA", "NA"])
+
+
+SETUP = "[steplock] race setup: random state B308C7E1 -> 1234ABCD, game clock 160929 -> 1048576 (NFSU2_SEED)"
+
+
+def ftime(p50, p99):
+    return ("[gpu] command buffers: 14.19 ms average, 19.87 ms maximum, 303 completed; 464 MB in use\n"
+            "[ftime] flip: 298 frames, p50 33.3 p99 33.8 max 34.0 ms, missed vsync 296; gpu: p50 %.1f p99 %.1f max 30.0 ms, "
+            "over 16.7 ms 24; ready: p99 48.2 max 50.1 ms, missed vsync 203\n" % (p50, p99))
+
+
+class Nfsu2(unittest.TestCase):
+    def test_race_setup_marks_the_race(self):
+        r = P.parse_log(log(FE, SETUP + "\n", LOAD, W1))
+        self.assertAlmostEqual(r["fps_mean"], 60.0)
+
+    def test_gpu_windows_after_the_marker_first_dropped(self):
+        pre = ftime(99.0, 99.0).replace("464 MB", "900 MB")       # front end: not counted
+        r = P.parse_log(log(pre, SETUP + "\n", LOAD, ftime(50.0, 90.0), W1, ftime(12.0, 18.0), ftime(14.0, 20.0),
+                            ftime(13.0, 30.0)))
+        self.assertEqual(r["gpu_p50"], 13.0)
+        self.assertEqual(r["gpu_p99"], 20.0)
+        self.assertEqual(r["gpu_mb"], 464.0)
+
+    def test_seed_load_wait_is_not_race(self):
+        # marker at 1 s, load window ends at 5 s, the 3 s wait starts at 6 s: flips up to 10 s (6 + 3 + 1) are the load
+        text = stamped([(1_000_000, SETUP + "\n"), (5_000_000, LOAD),
+                        (6_000_000, "[steplock] waiting 3000 ms for the load to finish (NFSU2_SEED)\n"),
+                        (9_100_000, "[hitch] frame 9: 3005 ms -- x\n"), (16_000_000, W1),
+                        (15_000_000, ftime(12.0, 18.0)), (40_000_000, ftime(14.0, 20.0))])
+        rows = [(9_050_000, 3_005_000)] + [(10_000_100 + i * 33_000, 33_000) for i in range(100)]
+        r = P.parse_log(text, csv(rows))
+        self.assertEqual(r["max"], 33.0)
+        self.assertEqual(r["hitches"], 0)
+        self.assertEqual(r["gpu_p50"], 14.0)       # the window ending at 15 s began before the load ended: dropped
+
+    def test_steps_and_rss(self):
+        r = {k: None for k in P.KEYS}
+        steps = "".join("%d m f6 r%d in=0.033 rng=1 | vb=2 late=%d dropped=%d load=0\n" % (100 + i, i, i // 100, i // 1000)
+                        for i in range(0, 2500, 10))
+        P.parse_steps("1 l f3 r-1 x | late=0 dropped=0\n" + steps, r)
+        self.assertEqual((r["late"], r["dropped"]), (24 - 3, 2))
+        P.parse_time("       98.12 real\n  1293418496  maximum resident set size\n", r)
+        self.assertEqual(r["rss_mb"], 1234)
 
 
 class Exact(unittest.TestCase):
@@ -125,13 +169,14 @@ class Exact(unittest.TestCase):
 
 class Median(unittest.TestCase):
     def test_median_per_column_with_na(self):
-        rows = [["60", "16.7", "NA", "18", "90", "NA", "1", "152"],
-                ["58.0", "16.9", "NA", "30.0", "80", "NA", "3", "NA"],
-                ["59.0", "16.8", "NA", "20.0", "70", "NA", "2", "90"]]
-        self.assertEqual(P.median_row(rows), ["59", "16.8", "NA", "20", "80", "NA", "2", "121"])
+        na = ["NA"] * 6
+        rows = [["60", "16.7", "NA", "18", "90", "NA", "1", "152"] + na,
+                ["58.0", "16.9", "NA", "30.0", "80", "NA", "3", "NA"] + na,
+                ["59.0", "16.8", "NA", "20.0", "70", "NA", "2", "90"] + na]
+        self.assertEqual(P.median_row(rows), ["59", "16.8", "NA", "20", "80", "NA", "2", "121"] + na)
 
     def test_all_na(self):
-        self.assertEqual(P.median_row([["NA"] * 8]), ["NA"] * 8)
+        self.assertEqual(P.median_row([["NA"] * 14]), ["NA"] * 14)
 
 
 class Cli(unittest.TestCase):
@@ -148,9 +193,9 @@ class Cli(unittest.TestCase):
             with open(c, "w") as f:
                 f.write(csv([(2500 + i * 16_000, 16_000) for i in range(50)]))
             row = self.run_tool("parse", p, c).rstrip("\n").split("\t")
-            self.assertEqual(row, ["62.5", "16", "16", "16", "16", "0", "0", "NA"])
+            self.assertEqual(row, ["62.5", "16", "16", "16", "16", "0", "0", "NA", "NA", "NA", "NA", "NA", "NA", "NA"])
             row = self.run_tool("parse", p, os.path.join(d, "missing.csv")).rstrip("\n").split("\t")   # no CSV: windows
-            self.assertEqual(row, ["60", "16.69", "16.99", "17.2", "79.69", "2", "0", "NA"])
+            self.assertEqual(row, ["60", "16.69", "16.99", "17.2", "79.69", "2", "0", "NA", "NA", "NA", "NA", "NA", "NA", "NA"])
             out = self.run_tool("median", input="\t".join(row) + "\n" + "\t".join(row) + "\n")
             self.assertEqual(out.rstrip("\n").split("\t"), row)
 
