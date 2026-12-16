@@ -833,6 +833,7 @@ menu at step 40, five presses ignored during the fly-by, the sixth taken (`the g
 uninterrupted one from the first steps after the resume; this is the same for the driving pause that was already there
 (run fix-drive), and the pad-only pause is exact, so it comes from the pad input around the menu, not from the pause.
 Not traced further. Not tested: Career races, drag and drift starts, a menu opened during the loading screen.
+*Update (section 30.2): the menu pause is exact; the difference came from the race start, not the menu.*
 
 ### 29.4 Lines across the road ahead of the car (shots 2-14)
 
@@ -844,7 +845,7 @@ the street-light pools of the world, not with the screen.
 chains off, bloom + AO + motion blur off, 16x filtering off with FXAA off, Detail Distance Original (all these runs).
 Blanking the 320x240 road-reflection target changes 0.19 % of the picture (the reflection is not what draws the
 road's light). **Cause not found**; not compared with 0.1.5 at the same place (0.1.5 cannot replay the seeded race).
-Next step: a draw-by-draw capture of the frame at step 3600.
+Next step: a draw-by-draw capture of the frame at step 3600. *Done in section 30.1.*
 
 ### 29.5 Spinners show no tyres (shots 15-16)
 
@@ -867,7 +868,8 @@ this circuit what it changes is small; the README's known issue stands.
 Runs at Picture Screen in the default (display-sized) window started the race one game step later on the game clock
 (`+134` at race step 0), and a traffic car then differs from step 201. The same shape in a 1280x800 window, and 16:9,
 16:10, 1.5 and 1.7, are identical to 4:3. So it is not the picture shape; the race start's phase depends on something of
-the large window (load timing). Not fixed; left for the step-lock work (section 19).
+the large window (load timing). Not fixed; left for the step-lock work (section 19). *Update (section 30.3): it is not
+the window: a 1280x720 window did the same.*
 
 ### 29.8 Other things seen in the recording
 
@@ -882,6 +884,65 @@ the large window (load timing). Not fixed; left for the step-lock work (section 
 
 No flicker, missing geometry, wrong colours or cut menus were seen at one frame every 10 s, nor in the dense passes
 (the 4:3 and 16:9 races, the circuit race of shots 7-14, the shops).
+
+## 30. Play test round 2: road light bands, menu pause, race start (2026-12-16)
+
+Test route: the owner's recorded lap (Quick Race, 240SX, 1 lap, 9,327 race steps at 60 fps, seed 1234ABCD) replayed with
+`NFSU2_PAD_REPLAY` and the owner's settings (full screen, Picture Screen, Hor+, Detail 8x, ambient occlusion, motion blur
+off, keyboard). A replay counts only when its step log matches the owner's (field 1, race steps only).
+
+### 30.1 Hard-edged light and shadow bands on the road
+
+**Seen** (owner recording, race timer 21.45 to 24.96, two overpasses): the road ahead turns from lit to dark within a few
+frames, and under the bridges it shows several straight-edged dark and lit bands instead of one shadow per bridge.
+Reproduced in the replay at race steps 1420 to 1620 (timer = 21.55 s at step 1474; every 6 steps, all matching the
+owner's race).
+
+**Found** (draw-by-draw capture of steps 1474 and 1504, a 400x4 pixel road patch, temporary switches since removed):
+- The road is one draw per road piece, vertex program at slot 36, blending off, so the piece's pixels are written once.
+  The combiner: stage 0 `t2 * v1 + v0` (t2 the 128x64 headlight picture projected from the car, v1 a per-vertex point
+  light), stage 1 MUX on `saturate(q) >= 0.5` (q the headlight projector's depth): lit `t0 * that`, else `t0 * v0`;
+  stage 2 `(r0.a * t1 + r0) * 2` (t1 the 320x240 reflection target).
+- Shown one input at a time: v0 (the vertex colour, attribute 1, D3DCOLOR, stored in the title's vertex buffer) carries
+  the lit/dark change; t2 and q only draw the headlight cone (its hard edge is the MUX by design); t1 holds dim
+  reflections only. Forcing the MUX either way leaves the bands.
+- The same road piece (same vertex address, hash of its 24 vertices' bytes, same state) is drawn with identical data in
+  both frames. The vertex colours themselves hold the light: bright values (`9B8B70`) where street-light pools are baked
+  and dark ones (`3D3831`) under the bridges, per vertex of large road triangles. So the hard straight edges follow the
+  road mesh's triangle edges, and the lit/dark change is the car passing from baked-lit to baked-dark road.
+- Not the settings: Detail Distance Original, and Hor+ off with effects off, show the same bands. The owner's 0.1.5
+  recording (14.37.04, 02:20) also alternates lit and dark road.
+
+**Gap found on the way (not fixed):** the title's road program writes its fog value to `oFog.w`; the renderer reads
+`oFog.x` (0 here), so the final combiner's fog alpha is always 0. xemu remaps oFog writes to x ("the most significant
+masked component"), uses linear fog `p0 + d * p1 - 1` (here params 1, 1: the value itself) and 1.0 with fog off.
+Reading `.w` for this program changed the road only slightly at these steps (`road-fog-x-vs-w.png`), so it is not the
+band; making fog right needs a check of every scene (0.1.5 had the same gap).
+
+**Not fixed; not proven:** whether the Xbox shows these edges the same (no console capture), and why 0.1.5's frames look
+softer to the owner at another place. Evidence (scratch, not in the repo): `road-r1420-1600-every6.png`,
+`road-inputs-v0-v1-t2-q-r1474-1504-1529-1590.png`, `road-mux-base-never-always.png`,
+`road-reflection-target-r1474-1590.png`, `road-owner-dd1-wv0.png`.
+
+### 30.2 The menu pause is exact
+
+Two pairs, each a pad pause (Start for 3 steps, A to resume) against a menu pause (F1 by the test tool, then the same A):
+- 30 fps, pause at race step 1000, resume 1200: both paused at game step 3367 (race step 1003); step logs identical over
+  all 2,224 race steps.
+- 60 fps, pause at 600, resume 900: both frozen from 604 to 903; identical over 3,852 race steps.
+The run without a pause differed from both from step 201 (traffic car c6), but its race started 134 game-clock units
+later (`clk` at race step 0): that is the race-start effect of 30.3, not the menu. The "Open" note of 29.3 had the same
+cause. No change made.
+
+### 30.3 The race start moves with load timing
+
+The game clock at race step 0 differs between runs of the same build and settings by about 67 or 134 units
+(1052461 / 1052528 / 1052595 in four replays of the owner's lap; 1057784 / 1057918 in the pause runs). With the same
+start the races match step for step; with another start a traffic car differs from about step 27 to 201. It happens in a
+1280x720 window too. Of the replays with renderer-only debug switches, those that started at the owner's clock matched the
+owner's race and the ones that started 67 units later left it at step 27; so it is load timing, not the window or what is
+drawn. For a player it
+only means two races with identical input can differ in traffic; physics and controls are untouched.
 
 ## Performance
 
