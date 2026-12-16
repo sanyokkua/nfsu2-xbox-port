@@ -22,7 +22,8 @@ and your saves and settings stay.
   Controls, Tweaks and Other, with what each setting does, what you will see and what to watch out for. Every setting
   changes at once, without a restart. At the bottom: Exit Game and Close Menu.
 - **The settings menu pauses a race**: opened while you drive, it brings up the game's own pause menu, so the race clock
-  stops. Choose Resume Race to drive on. During the race intro and outside a race the game is left alone.
+  stops. Choose Resume Race to drive on. During the race intro and the start countdown and outside a race the game is
+  left alone (known issue: the countdown runs on behind the menu).
 - **New rows:** **Wide view** (Game's own, or **Hor+** by default: the 4:3 height with more at the sides); **Detail
   Distance** (Original to 8x: detailed models stay farther away); **Motion Blur** (the game's own speed blur, On or Off);
   **Car Reflections: Every frame** (all six sides of the reflection each frame); **Show FPS** with its corner and size;
@@ -36,8 +37,8 @@ and your saves and settings stay.
 - **Game speed: races run at the Xbox's own step**, 30 a second, whatever your Mac does. A race now comes out the same at
   every Resolution Scale, picture shape and effect, and after a hitch (checked step by step). Before, each step took the Mac's
   frame time, so the physics changed with the frame rate.
-- **60 fps is a Tweak**, off by default. It changes the game: the cars accelerate about 2 to 3 % more slowly, so races can
-  come out a little different. Changed during a race, it starts with the next race.
+- **60 fps is a Tweak**, off by default. It changes the game: the cars take about 3 to 6 % longer to reach 60 and 100 km/h,
+  so lap times and races can come out a little different. Changed during a race, it starts with the next race.
 - **120 fps is removed**: the game steps at least 1/60 s each time, so 120 pictures a second ran the game at double speed.
 - **Defaults back to the original:** the car models' level of detail, its switching distances and the reflection's redraw
   pattern are the Xbox's own again. Effects start Off; Master Volume at 100 %.
