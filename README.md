@@ -278,9 +278,9 @@ To back up your progress, copy `saves/`. To remove the game, use **Remove** in t
 
 ## Known issues and limits
 
-- **The settings menu pauses only a race being driven**: not during the race intro, not in the game's own pause menu,
-  not outside a race. **Opened during the start countdown it does not pause the game**: keep it open past the green light
-  and the race starts without you. The results screen, split screen and Career races were not checked.
+- **The settings menu pauses a race from the start countdown on**: during the intro fly-by it waits and pauses as the
+  countdown starts; it does not pause the game's own pause menu or anything outside a race. The results screen, split
+  screen and Career races were not checked.
 - **The 60 fps tweak changes the game**: every step is half as long and the cars take about 3 to 6 % longer to reach 60
   and 100 km/h, so lap times and races can come out a little different. It is off by default. The default (30 fps) is the Xbox's own.
   **There is no 120 fps**: the game would run at double speed.
