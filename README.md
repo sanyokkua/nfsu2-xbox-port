@@ -44,7 +44,7 @@ bring your own disc image; the installer builds the game on your Mac.
 On top of the original it adds what makes it play well on a Mac:
 
 - **The Xbox's own speed and physics**: races run at the Xbox's 30 steps a second whatever your Mac does, so a race is the
-  same as on the console. 60 fps is an optional tweak (the cars accelerate about 2 to 3 % more slowly).
+  same as on the console. 60 fps is an optional tweak (it changes the game: the cars take about 3 to 6 % longer to reach 60 and 100 km/h).
 - **A sharper, wider picture**: 4:3, 16:9 or your screen's own shape (nothing is ever cut off), a wider view to the sides
   (Hor+), up to 8x the Xbox's resolution, anti-aliasing, 16x texture filtering, and a Detail Distance setting that keeps
   detailed models farther away.
@@ -67,7 +67,7 @@ Status of 0.2.0, on an M1 Pro with macOS 27 (checked with scripted input; the ev
 | Free roam | works at the start of the Career (Bayview car park, 4 minutes of driving); the rest of the city not checked |
 | Career, saves | a new profile is made and saved; a Career was not played on 0.2.0 |
 | Controller and keyboard | scripted input through the game's own pad reads; not played by a person on 0.2.0 |
-| Settings menu | every row checked in the running game: [docs/settings-audit.md](docs/settings-audit.md) |
+| Settings menu | every row proven or marked in the running game: [docs/settings-audit.md](docs/settings-audit.md) |
 | Installer | install, Stop, Rebuild, Remove and the update from 0.1.5 checked headless from the DMG; the window's choose and update screens seen |
 
 Only the **USA Xbox disc** works (the European and Japanese editions have another program). Only Apple Silicon Macs.
@@ -91,7 +91,7 @@ Taken on an M1 Pro from test runs (a window, Resolution Scale 4x unless the shot
 | macOS | 15 (Sequoia) or newer |
 | Apple's Command Line Tools | needed to build the game on your Mac; the installer checks and tells you how to get them (`xcode-select --install`, about 1 GB). Xcode itself is not needed |
 | Disk space | about 2.6 GB when installed (the game's files are 2.5 GB, the app 28 MB); the install needs up to 2.9 GB while it builds, and the installer asks for 3.5 GB free |
-| Memory | <!-- AUDIT: memory (the game process at the default settings, graphics memory at 4x and 8x; is 8 GB enough?) --> |
+| Memory | 8 GB is enough: the whole game (graphics memory included, Apple Silicon shares one memory) uses about 350 MB at Resolution Scale 1x, about 0.5 GB at the default 4x, 0.8 GB at 6x and 1.2 GB at 8x ([Performance](#performance)) |
 | The game | your own disc image (ISO) or a folder with the files of the **USA Xbox release** of *Need for Speed: Underground 2*. Nothing of the game is included |
 
 ## Install
@@ -145,7 +145,8 @@ runs. A modern pad's bumpers stand in for the original controller's White and Bl
 |---|---|
 | Right trigger (R2) | throttle |
 | Left trigger (L2) | brake, reverse |
-| Left stick, D-pad | steer; menus (in free roam the D-pad also opens the phone, as on the Xbox) |
+| Left stick | steer; menus |
+| D-pad | menus (in free roam it also opens the phone, as on the Xbox) |
 | A (Cross) | e-brake; select in menus; **hold** to skip a movie |
 | B (Circle) | nitrous; back in menus |
 | X (Square) / Y (Triangle) | shift up / shift down; help in menus |
@@ -158,7 +159,7 @@ runs. A modern pad's bumpers stand in for the original controller's White and Bl
 | Key | Xbox controller | In the game |
 |---|---|---|
 | W / S | right / left trigger | throttle / brake and reverse |
-| A / D, arrows | left stick, D-pad | steering, menus |
+| A / D, arrows | left stick | steering, menus |
 | Return, Keypad Enter | A (and Start) | e-brake; select; pause |
 | Esc, Backspace | B | nitrous; back |
 | Space / Left Shift | X / Y | shift up / shift down |
@@ -179,13 +180,6 @@ Keys can be changed in the settings menu (Controls: choose a control, press Acce
 | Change section | **LB / RB** | Q / E, Tab |
 | Close | **B** | Esc |
 
-| | |
-|---|---|
-| ![Graphics: display](docs/screenshots/menu-graphics.jpg) | ![Controls](docs/screenshots/menu-controls.jpg) |
-| Graphics: display, Wide view and the FPS counter | Controls: the pad diagram and the keys |
-
-(These two shots are from a development build whose header still said v0.1.5; the rows are those of 0.2.0.)
-
 - **In a race the game pauses** behind the menu, on its own pause menu; choose Resume Race (or press Start) to drive on, as
   on the Xbox. During the race intro, in the game's own pause menu and outside a race the game is left as it is.
 - Under the list, the chosen setting says **what it does, what you will see and what to watch out for**.
@@ -197,7 +191,7 @@ Keys can be changed in the settings menu (Controls: choose a control, press Acce
 | Section | Setting | Choices (default in bold) |
 |---|---|---|
 | Graphics | Display mode | Window, **Full Screen** (F11 also switches it, for this run) |
-| | Resolution Scale | 1x, 1.5x, 2x, 2.5x, 3x, **4x**, 5x, 6x, 7x, 8x. <!-- AUDIT: Resolution Scale speed line (which scale still holds 30 and 60 fps on the M1 Pro) --> |
+| | Resolution Scale | 1x, 1.5x, 2x, 2.5x, 3x, **4x**, 5x, 6x, 7x, 8x. On an M1 Pro 6x still holds the game's 30 fps; 8x does not (about 29.4: the game runs about 2 % slower) |
 | | Picture | 4:3 (the Xbox's), **16:9**, Screen (your display's shape, up to 16:9: no bars on a 16:10 Mac). Never cut |
 | | Wide view | Game's own (the Xbox's 16:9: the 4:3 width with less above and below), **Hor+** (the 4:3 height with more at the sides). Only at 16:9 and Screen |
 | | Show FPS | **Off**, On (also **Cmd+Option+F**): frames shown each second on top, the slowest frame of that second in milliseconds below |
@@ -206,14 +200,14 @@ Keys can be changed in the settings menu (Controls: choose a control, press Acce
 | | Anisotropic Filtering | Off, 2x, 4x, 8x, **16x** |
 | | Square Pixels | Off, **On** |
 | | Car Reflections | Off, **On** (the Xbox's: some sides of the reflection every frame, the others every other frame), Every frame (all six sides each frame) |
-| | Detail Distance | Original, 2x, **4x**<!-- AUDIT: Detail Distance default -->, 6x, 8x: how far detailed buildings, trees, signs and cars stay before the game swaps to simpler models |
+| | Detail Distance | Original, 2x, **4x**, 6x, 8x: how far detailed buildings, trees, signs and cars stay before the game swaps to simpler models |
 | | Gamma | **Original**, Modern (brighter), Warm |
 | | Effects | **Off**, Bloom, Bloom + AO (ambient occlusion) |
 | | Motion Blur | Off, **On** (the game's own speed blur) |
 | Sound | Master Volume | 0% to 100%, **100%** (the game's own sliders for music, speech and effects are in its Options > Audio) |
 | Controls | Keyboard as Controller | Off, **Without a controller**, Always |
 | | Pad diagram, key list, Test controller and keys, Reset keys | the test ends when you hold **B** for a second, or press Esc |
-| Tweaks | 60 fps | **Off** (the Xbox's 30 fps), On (changes the game: the cars accelerate about 2 to 3 % more slowly) |
+| Tweaks | 60 fps | **Off** (the Xbox's 30 fps), On (changes the game: the cars take about 3 to 6 % longer to reach 60 and 100 km/h) |
 | Other | Game files, Saves, Logs | open the folder in Finder (behind the game; the menu says so) |
 | | About, Reset all settings | |
 
@@ -228,9 +222,24 @@ The game saves the way it always did: in its menus (profiles, Career). To quit, 
 
 ## Performance
 
-Measured on a MacBook Pro M1 Pro (32 GB), macOS 27, in races:
+Measured on 2026-12-16 on a MacBook Pro M1 Pro (32 GB), macOS 27, a window, in the same seeded Quick Race (median of
+three alternated runs on an idle CPU, first race on an empty shader cache):
 
-<!-- AUDIT: the bench ladder (stage, fps, p50/p95/p99/max ms, stutters, GPU ms, graphics memory), with the date, the binary and the method line -->
+| Setting | Frames | GPU time per frame (p50) | Graphics memory | The whole game |
+|---|---|---|---|---|
+| The Xbox's picture (4:3, 1x, no effects) | 30 fps, 33.33 ms each (p99 33.77 ms) | 2.4 ms | 336 MB | 347 MB |
+| 60 fps tweak, 1x | 60 fps after the race intro (the intro runs at 30 by design), p99 17.0 to 17.8 ms | 2.6 ms | 336 MB | 350 MB |
+| 16:9 or Screen, 1x | 30 fps | 2.4 to 2.5 ms | about 325 MB | |
+| 2x | 30 fps | 4.2 ms | 364 MB | 380 MB |
+| 3x | 30 fps | 7.5 ms | 415 MB | 435 MB |
+| Defaults (4x, 16:9, Effects Off, Detail 4x) | 30 fps (p99 34.1 ms) | 10.8 to 10.9 ms | 458 to 481 MB | 0.5 GB |
+| 4x with Bloom / Bloom + AO | 30 fps | 11.8 / 10.75 ms | 494 MB | 0.5 GB |
+| Detail Distance Original / 8x (defaults otherwise) | 30 fps | 11.6 / 9.0 ms | 458 MB | 0.5 GB |
+| 6x | 29.99 fps (a few late frames caught up) | 13.4 ms | 696 MB | 0.8 GB |
+| 8x | 29.4 fps: **the game runs about 2 % slower** (p99 63 ms) | 21.7 ms | 969 MB | 1.2 GB |
+
+GPU figures vary by 2 to 3 ms between runs of the same setting, so Effects and Detail Distance cost nothing measurable
+here. The whole bench: [docs/settings-audit.md](docs/settings-audit.md), section 4.
 
 GPU time per frame with the game's own effects (Quick Race, one lap, a window; one run each, so differences under about
 0.3 ms are noise):
@@ -270,9 +279,10 @@ To back up your progress, copy `saves/`. To remove the game, use **Remove** in t
 ## Known issues and limits
 
 - **The settings menu pauses only a race being driven**: not during the race intro, not in the game's own pause menu,
-  not outside a race. The results screen, split screen and Career races were not checked.
-- **The 60 fps tweak changes the game**: the cars accelerate about 2 to 3 % more slowly and every step is half as long, so
-  lap times can change and races come out differently. It is off by default. The default (30 fps) is the Xbox's own.
+  not outside a race. **Opened during the start countdown it does not pause the game**: keep it open past the green light
+  and the race starts without you. The results screen, split screen and Career races were not checked.
+- **The 60 fps tweak changes the game**: every step is half as long and the cars take about 3 to 6 % longer to reach 60
+  and 100 km/h, so lap times and races can come out a little different. It is off by default. The default (30 fps) is the Xbox's own.
   **There is no 120 fps**: the game would run at double speed.
 - **Not played by a person on 0.2.0.** Races, free roam and menus were checked with scripted input; one track (Resort
   Loop, Quick Race circuit) and one car carry the step-by-step proofs.
@@ -295,7 +305,11 @@ To back up your progress, copy `saves/`. To remove the game, use **Remove** in t
 - **Detail Distance** keeps finer models farther out (measured in the game's own size test), but no frame was found where
   the change is visible; objects still swap to simpler models in the distance, as on the Xbox.
 - **Performance was measured on one M1 Pro.** Resolution Scale above 4x needs a fast Mac (see [Performance](#performance)).
-- <!-- AUDIT: rows the settings audit lists as unproven -->
+- **Settings checked only in part** ([docs/settings-audit.md](docs/settings-audit.md)): Display mode, Show FPS, Master
+  Volume and Reset all settings use code proven in the NFS Underground port, not re-run here; Keyboard as Controller Off
+  and Always, Gamma Warm, Resolution Scale 5x and 7x, and 60 fps above 1x were not run. The race functions shown for most
+  pad buttons (e-brake, nitrous, shifts, look back, camera, reset) follow NFS Underground; no NFSU2 controller screen was
+  found to check them against.
 - **Only the USA Xbox disc.**
 - **Licences:** see [License](#license). Parts of the runtime from nfsu1-sw and nfsu2-ios have no license upstream.
 
