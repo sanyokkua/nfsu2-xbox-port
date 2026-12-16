@@ -161,6 +161,11 @@ static void test_wide(void)
     CHECK(nfsu2_wide_shift(4.0 / 3.0) == 0.0f && nfsu2_wide_shift(1.2) == 0.0f);
     CHECK(fabsf(nfsu2_wide_shift(1.6) - 64.0f) < 1e-4f);
     CHECK(fabsf(nfsu2_wide_shift(3456.0 / 2234.0) - 51.2802f) < 1e-3f);
+    /* the port's HUD offset: the title's plus 40 more toward the edges at every wide shape; 4:3 untouched */
+    CHECK(nfsu2_hud_edge_shift(4.0 / 3.0) == 0.0f && nfsu2_hud_edge_shift(1.2) == 0.0f);
+    CHECK(fabsf(nfsu2_hud_edge_shift(16.0 / 9.0) - (320.0f / 3.0f + 40.0f)) < 1e-3f);
+    CHECK(fabsf(nfsu2_hud_edge_shift(1.6) - 104.0f) < 1e-4f);
+    CHECK(fabsf(nfsu2_hud_edge_shift(3456.0 / 2234.0) - 91.2802f) < 1e-3f);
     /* the ratio: the title's 0.5625 (x 1.21 for player views) kept at 16:9, 1 / shape in between */
     CHECK(nfsu2_wide_ratio(0.5625f, 16.0 / 9.0) == 0.5625f);
     CHECK(nfsu2_wide_ratio(0.5625f * 1.21f, 16.0 / 9.0) == 0.5625f * 1.21f);

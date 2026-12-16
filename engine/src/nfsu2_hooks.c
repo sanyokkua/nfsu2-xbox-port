@@ -105,7 +105,7 @@ void nv2a_pb_trap_taken(void);
 #define FLOW_STATE      0x00428E34u   /* the game's flow: 3 front end, 6 race (docs/research/world-facts.md) */
 #define STEP_COUNT      0x004289C0u   /* game steps so far */
 #define VIDEO_FLAGS     0x003EA5DCu   /* XGetVideoFlags() as read at device creation; bit 0 widescreen */
-#define WIDE_FENG       0x00406CD4u   /* byte: widescreen, for the FEng packages built from now on */
+#define WIDE_FENG       0x00406CD4u   /* byte: the HUD packages built from now on call sub_0013A3C0 (widescreen) */
 #define WIDE_WIDTH_2D   0x003996ACu   /* float 853: the 2D pass's width in widescreen */
 #define WIDE_SCALE_LOAD 0x0035CA44u   /* float 576/853: the loading screen's 2D x scale in widescreen */
 
@@ -627,7 +627,7 @@ static void picture_frame(void)
     s_aspect = a;
     s_wide = a > 4.0 / 3.0 + 1e-6;
     MEM32(VIDEO_FLAGS) = s_wide ? MEM32(VIDEO_FLAGS) | 1u : MEM32(VIDEO_FLAGS) & ~1u;
-    MEM8(WIDE_FENG) = (uint8_t)s_wide;
+    MEM8(WIDE_FENG) = 1;               /* every HUD package is offered to sub_0013A3C0, which does nothing at 4:3 */
     if (is_16_9(a)) {
         MEM32(WIDE_WIDTH_2D) = width_2d;
         MEM32(WIDE_SCALE_LOAD) = scale_load;
@@ -729,8 +729,9 @@ void sub_000A33F0(void)
 /* The widescreen HUD shift. The title moves the side objects of a few FEng packages (HUD_SingleRace.fng,
  * Chyron_IG.fng, ...) once, when they are built: sub_0013A3C0 (cdecl, package name) walks the package's objects and
  * offsets each one's position track by -106.67 (left of the centre) or +106.67 (right) through sub_001243C0
- * (return 0x0013A4E9). Here the offset is this shape's 320 x (shape x 3/4 - 1) (the title's own 106.67 at 16:9), and
- * a package already on screen is moved again by the difference when the shape changes, so the Picture row is live. */
+ * (return 0x0013A4E9); objects at the centre stay. Here the offset is this shape's 320 x (shape x 3/4 - 1) (the title's
+ * own 106.67 at 16:9) plus 40 toward the edges (nfsu2_hud_edge_shift: no TV overscan on a Mac), and a package already
+ * on screen is moved again by the difference when the shape changes, so the Picture row is live. */
 typedef struct { uint32_t name, pkg; float applied; } HudPackage;
 static HudPackage s_hud[8];
 static int s_hud_n;
@@ -764,14 +765,17 @@ static void hud_text(uint32_t name, char *text, int cap)
     text[i] = 0;
 }
 
-/* cdecl (package name), called by the title while byte [0x406CD4] is set. */
+/* cdecl (package name), called by the title while byte [0x406CD4] is set: always, so that a package built at 4:3 is
+ * known too and moves when the shape changes later (the title gates its only two calls, 0x000C659C and 0x0010AC71, on
+ * that byte alone; both callers overwrite eax after it). At 4:3 the package is remembered with no offset and the title's
+ * function is not run, as the title's own 4:3 does not call it. */
 void sub_0013A3C0(void)
 {
     uint32_t name = MEM32(esp + 4), pkg = hud_package(name);
     char text[40];
     int i;
 
-    s_hud_move = nfsu2_wide_shift(s_aspect);
+    s_hud_move = nfsu2_hud_edge_shift(s_aspect);
     for (i = 0; i < s_hud_n && s_hud[i].name != name; i++)
         ;
     if (i < 8) {
@@ -781,15 +785,20 @@ void sub_0013A3C0(void)
         s_hud_n += i == s_hud_n;
     }
     hud_text(name, text, sizeof text);
+    if (!s_wide) {
+        fprintf(stderr, "[picture] HUD package %s: built at 4:3 (the title's layout)\n", text);
+        esp += 4;
+        return;
+    }
     fprintf(stderr, "[picture] HUD package %s: side objects moved out by %.2f\n", text, s_hud_move);
     sub_0013A3C0_gen();
 }
 
-/* A shape change: move the packages on screen by the difference. A package built again since (another address)
- * without the title's call was built at 4:3 and has no offset. */
+/* A shape change: move the packages on screen by the difference. A package built again since (another address) and
+ * not seen by sub_0013A3C0 has no offset. */
 static void hud_reshift(double a)
 {
-    float want = nfsu2_wide_shift(a);
+    float want = nfsu2_hud_edge_shift(a);
     for (int i = 0; i < s_hud_n; i++) {
         uint32_t pkg = hud_package(s_hud[i].name), arg = s_hud[i].name;
         float applied = pkg == s_hud[i].pkg ? s_hud[i].applied : 0.0f;

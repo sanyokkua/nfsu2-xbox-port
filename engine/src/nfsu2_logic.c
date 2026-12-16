@@ -141,6 +141,15 @@ float nfsu2_wide_shift(double aspect)
     return aspect > 4.0 / 3.0 + 1e-6 ? (float)(320.0 * (aspect * 0.75 - 1.0)) : 0.0f;
 }
 
+/* The port's HUD offset: the title's, plus 40 (of the 480-high picture) more toward the edges at every wide shape. The
+ * title keeps its TV safe area at the sides (about 64 of 480 from the edge at 16:9); a Mac screen has no overscan, so the
+ * side objects come 40 closer to the edge and keep about 24 to 30. 4:3 is the title's own layout. */
+float nfsu2_hud_edge_shift(double aspect)
+{
+    float title = nfsu2_wide_shift(aspect);
+    return title > 0.0f ? title + 40.0f : 0.0f;
+}
+
 /* The projection's vertical-angle ratio (sub_000A33F0 stores 0.5625 in widescreen, times 0.5 split screen and 1.21
  * player views): rescaled from the title's 9/16 to 1 / shape. 16:9 is returned untouched. */
 float nfsu2_wide_ratio(float ratio, double aspect)

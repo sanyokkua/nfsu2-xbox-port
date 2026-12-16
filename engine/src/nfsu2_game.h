@@ -74,6 +74,7 @@ int   nfsu2_stream_not_ready(uint32_t magic, uint32_t pending, uint32_t descript
 int   nfsu2_scan_saves(const char *title_dir, char *stem, size_t cap);
 float nfsu2_hud_shift(float centre, float aspect);
 float nfsu2_wide_shift(double aspect);              /* NFSU2's widescreen HUD offset at a shape (106.67 at 16:9) */
+float nfsu2_hud_edge_shift(double aspect);          /* the port's: that plus 40 toward the edges when wide, 0 at 4:3 */
 float nfsu2_wide_ratio(float ratio, double aspect); /* its projection's vertical ratio, 9/16 -> 1 / shape */
 uint16_t nfsu2_hor_plus_word(uint16_t word, double mult, double aspect); /* Hor+ camera angle word */
 /* Detail distance: the factor (1 = the original, 2, 4, 6, 8; anything else reads as 1) and the scaled on-screen size the
