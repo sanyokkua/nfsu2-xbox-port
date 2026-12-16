@@ -111,28 +111,25 @@ void nv2a_pb_trap_taken(void);
 
 #define DUMMY_RETURN    0x001C69BEu   /* int3 padding: the return address of calls made from here */
 
-/* Call a lifted function: push the arguments last to first, then a return address (`from`: the title's own call site
- * for the same call, else the padding address); cdecl callers drop them. */
-static void guest_call_cdecl_from(void (*fn)(void), uint32_t from, int nargs, const uint32_t *args)
+/* Call a lifted function with DUMMY_RETURN as its return address: push the arguments last to first, then that address.
+ * No function called this way looks at its return address: the title's own code (below 0x221000) has no load from
+ * [ebp+4] and no `mov reg, [esp]`, and none of them is one of this file's hooks that key on their caller. cdecl: the
+ * caller drops the arguments. */
+static void guest_call_cdecl(void (*fn)(void), int nargs, const uint32_t *args)
 {
     for (int i = nargs - 1; i >= 0; i--)
         PUSH32(esp, args[i]);
-    PUSH32(esp, from);
+    PUSH32(esp, DUMMY_RETURN);
     fn();
     esp += 4u * (uint32_t)nargs;
 }
 
-static void guest_call_cdecl(void (*fn)(void), int nargs, const uint32_t *args)
-{
-    guest_call_cdecl_from(fn, DUMMY_RETURN, nargs, args);
-}
-
 /* thiscall: the callee pops its own arguments. */
-static void guest_call_this(void (*fn)(void), uint32_t self, uint32_t from, int nargs, const uint32_t *args)
+static void guest_call_this(void (*fn)(void), uint32_t self, int nargs, const uint32_t *args)
 {
     for (int i = nargs - 1; i >= 0; i--)
         PUSH32(esp, args[i]);
-    PUSH32(esp, from);
+    PUSH32(esp, DUMMY_RETURN);
     ecx = self;
     fn();
 }
@@ -204,9 +201,10 @@ void recomp_unimpl(const char *text, uint32_t va)
 }
 
 /* ---- CRT memmove ---------------------------------------------------------------------------------------------- */
-/* Two copies of the MSVC CRT memmove (memcpy shares the body). Their tail and backward paths jump through tables
- * indexed by a register; lifted, a copy whose length is not a multiple of 4 and an overlapping backward copy lost
- * their tail. cdecl (dst, src, count), returns dst; esi and edi are left as they were. */
+/* The title is linked with the C runtime's memmove twice (memcpy is the same code). When source and destination
+ * overlap, and for the last bytes of a copy, both jump through a table by a register value, a jump the translation
+ * cannot follow; so both copies are replaced with one native memmove. cdecl (dst, src, count), returns dst; esi and
+ * edi keep their values. */
 static void memmove_cdecl(void)
 {
     eax = nfsu2_guest_memmove((uint8_t *)XBOX_PTR(0), MEM32(esp + 4), MEM32(esp + 8), MEM32(esp + 12));
@@ -315,10 +313,10 @@ void sub_002F22F0(void)
 
 /* ---- streams -------------------------------------------------------------------------------------------------- */
 
-/* cdecl (stream). The original reads the pending count (+8) and the buffer descriptor (+0xC) before it takes the
- * stream's lock, while the stream thread may be filling them in; with guest threads running in parallel it then
- * reads through the allocator's fill 0xAAAAAAAA. Until the descriptor is a pointer, answer "no data" (0, which the
- * caller retries) and let the other guest threads run. */
+/* cdecl (stream). The title's reader looks at the request's +8 (the pending count) and +0xC (the buffer descriptor)
+ * first and takes the stream's lock only after, so the stream thread can still be writing them; with guest threads
+ * running in parallel it then follows the allocator's fill 0xAAAAAAAA. Until the descriptor is a pointer, answer
+ * "no data" (0, which the caller retries) and let the other guest threads run. */
 void sub_00072F90(void)
 {
     uint32_t stream = MEM32(esp + 4);
@@ -854,12 +852,8 @@ static unsigned movie_pad_level(double now)
 
 static void movie_end_now(void)
 {
-    uint32_t keep_eax = eax, keep_ecx = ecx, keep_edx = edx;
-    PUSH32(esp, 0);
-    PUSH32(esp, FE_MOVIE_END);
-    PUSH32(esp, 0x0016CD8Eu);          /* as from sub_0016CD70 */
-    ecx = FE_OBJECT;
-    sub_00166300();                    /* thiscall: pops its two arguments */
+    uint32_t keep_eax = eax, keep_ecx = ecx, keep_edx = edx, args[2] = { FE_MOVIE_END, 0 };
+    guest_call_this(sub_00166300, FE_OBJECT, 2, args);
     eax = keep_eax;
     ecx = keep_ecx;
     edx = keep_edx;
@@ -885,7 +879,7 @@ static void movie_hold_check(uint32_t decoder, double now)
     }
     on_screen = MEM32(MOVIE_ON) != 0 && MEM32(MOVIE_STATE) == 1;
     if (nfsu2_skip_tick(&s_skip, on_screen, movie_pad_level(now), now, &progress)) {
-        fprintf(stderr, "[movie] A held 1.5 s: %s skipped\n", s_movie[0] ? s_movie : "movie");
+        fprintf(stderr, "[movie] skipping %s: A was held down for 1.5 s\n", s_movie[0] ? s_movie : "the movie");
         movie_end_now();
     }
 }
@@ -928,7 +922,7 @@ void sub_00129610(void)
         s_movie[i] = (char)MEM8(buf + (uint32_t)i);
     s_movie[i] = 0;
     nfsu2_skip_arm(&s_skip);
-    fprintf(stderr, "[movie] %s\n", s_movie);
+    fprintf(stderr, "[movie] next file: %s\n", s_movie);
 }
 
 /* ---- the game's volume levels ----------------------------------------------------------------------------------
@@ -989,7 +983,7 @@ static void volume_frame(void)
         return;
     uint32_t keep_eax = eax, keep_ecx = ecx, keep_edx = edx;
     s_volume_at_start = 1;
-    guest_call_this(sub_00076A70, mgr, DUMMY_RETURN, 1, &block);
+    guest_call_this(sub_00076A70, mgr, 1, &block);
     s_volume_at_start = 0;
     eax = keep_eax;
     ecx = keep_ecx;
@@ -1057,25 +1051,22 @@ void sub_001105C0(void)
  * The screen (sub_000CE8D0) has one row, Screen Size, and the colour calibration panel. Three rows are added after it,
  * the same rows as in the settings menu, and both always show the same value: Resolution Scale, Picture and Car
  * Reflections. Each is a list row of the kind the Gameplay screen builds (0x54 bytes: sub_0003ED50, then
- * sub_0012AF20 on the screen's +0x100 +0x110 +0x118 +0x120 lists, then sub_0015B2E0 adds it), with a copy of the
- * Speedometer Units row's method table (0x34EFD0, 18 entries) of its own, so the two methods the copy keeps (its
- * message handler sub_000B5140 and its text refresh sub_000B51A0) can tell the port's rows by that table. The panel
- * would cover the new rows: its three objects are hidden. */
+ * sub_0012AF20 on the screen's +0x100 +0x110 +0x118 +0x120 lists, then sub_0015B2E0 adds it), and it gets the
+ * Speedometer Units row's own method table (0x34EFD0), as that row does. Only that table points at the row's message
+ * handler (slot 1, sub_000B5140) and text refresh (slot 3, sub_000B51A0), and the title reaches them only through it
+ * (the handler calls the refresh the same way); both are hooked here and pick out the port's rows by their address,
+ * kept from the moment a row is built until the row's destructor (slot 0, sub_0012B7E0) runs. The panel would cover
+ * the new rows: its three objects are hidden. */
 #define SPEEDO_VTABLE    0x0034EFD0u
-#define VTABLE_BYTES     0x48u
-#define MSG_LEFT         0x9120409Eu
-#define MSG_RIGHT        0xB5971BF1u
 
 enum { VROW_SCALE, VROW_PICTURE, VROW_REFLECT, VROW_N };
-static uint32_t s_vrow_table[VROW_N];      /* guest address of each row's method table copy */
-static uint32_t s_vrow_live[VROW_N];       /* the row on screen (0 when none) and the choice it shows: the settings */
-static int s_vrow_shown[VROW_N];           /* menu can change a value while the screen is up */
+static uint32_t s_vrow_live[VROW_N];       /* each port row's address (0 when none) and the choice it shows: the */
+static int s_vrow_shown[VROW_N];           /* settings menu can change a value while the screen is up */
 
 static int vrow_kind(uint32_t row)
 {
-    uint32_t vt = row ? MEM32(row) : 0;
     for (int k = 0; k < VROW_N; k++)
-        if (vt && vt == s_vrow_table[k])
+        if (row && row == s_vrow_live[k])
             return k;
     return -1;
 }
@@ -1120,12 +1111,11 @@ static void vrow_show(uint32_t row, int k)
     uint32_t args[2];
     args[0] = MEM32(row + 0x2C);
     args[1] = vrow_label(k);
-    guest_call_cdecl_from(sub_00118BF0, 0x000B51B1u, 2, args);
-    s_vrow_live[k] = row;
+    guest_call_cdecl(sub_00118BF0, 2, args);
     s_vrow_shown[k] = vrow_get(k);
     args[0] = MEM32(row + 0x30);
     args[1] = vrow_value(k, s_vrow_shown[k]);
-    guest_call_cdecl_from(sub_00118BF0, 0x000B51CEu, 2, args);
+    guest_call_cdecl(sub_00118BF0, 2, args);
 }
 
 /* Once a frame (game thread): a row on screen whose value was changed elsewhere (the settings menu) shows it. */
@@ -1133,7 +1123,7 @@ static void vrow_frame(void)
 {
     for (int k = 0; k < VROW_N; k++) {
         uint32_t row = s_vrow_live[k];
-        if (row && MEM32(row) == s_vrow_table[k] && vrow_get(k) != s_vrow_shown[k]) {
+        if (row && vrow_get(k) != s_vrow_shown[k]) {
             uint32_t keep_eax = eax, keep_ecx = ecx, keep_edx = edx;
             vrow_show(row, k);
             eax = keep_eax;
@@ -1143,7 +1133,8 @@ static void vrow_frame(void)
     }
 }
 
-/* thiscall (row; flags), ret 4: the port's rows leave the screen with it. */
+/* thiscall (row; flags), ret 4: the destructor of every list row (slot 0 of their tables). A port row that goes is
+ * forgotten here, before its memory can be handed to another row. */
 void sub_0012B7E0(void)
 {
     for (int k = 0; k < VROW_N; k++)
@@ -1179,22 +1170,17 @@ void sub_000B5140(void)
     next = nfsu2_menu_step(msg, now, vrow_count(k));
     if (next != now)
         vrow_set(k, next);
-    guest_call_this(sub_0012B3B0, row, 0x000B5171u, 1, &msg);
+    guest_call_this(sub_0012B3B0, row, 1, &msg);
     vrow_show(row, k);
     esp += 12;
 }
 
+/* The row is known as the port's before sub_0015B2E0 adds it: adding calls its text refresh. */
 static void vrow_add(uint32_t screen, int k)
 {
     uint32_t size = 0x54, row, lists[5], add[2];
 
-    if (!s_vrow_table[k]) {
-        s_vrow_table[k] = xbox_ContiguousAlloc(VTABLE_BYTES, 16);
-        if (!s_vrow_table[k])
-            return;
-        memcpy((void *)XBOX_PTR(s_vrow_table[k]), (const void *)XBOX_PTR(SPEEDO_VTABLE), VTABLE_BYTES);
-    }
-    guest_call_cdecl_from(sub_0003ED50, 0x000CEAD4u, 1, &size);
+    guest_call_cdecl(sub_0003ED50, 1, &size);
     row = eax;
     if (!row)
         return;
@@ -1203,23 +1189,26 @@ static void vrow_add(uint32_t screen, int k)
     lists[2] = screen + 0x118;
     lists[3] = screen + 0x120;
     lists[4] = 1;
-    guest_call_this(sub_0012AF20, row, 0x000CEB0Cu, 5, lists);
-    MEM32(row) = s_vrow_table[k];
+    guest_call_this(sub_0012AF20, row, 5, lists);
+    MEM32(row) = SPEEDO_VTABLE;
+    if (s_vrow_live[k])
+        fprintf(stderr, "[options] Video row %d: the previous one (0x%08X) was never destroyed\n", k, s_vrow_live[k]);
+    s_vrow_live[k] = row;
     add[0] = row;
     add[1] = 1;
-    guest_call_this(sub_0015B2E0, screen, 0x000CEB23u, 2, add);
+    guest_call_this(sub_0015B2E0, screen, 2, add);
 }
 
 static void hide_object(uint32_t screen, uint32_t name)
 {
     uint32_t args[2];
-    guest_call_cdecl_from(sub_001160C0, 0x000CE9A5u, 1, &name);
+    guest_call_cdecl(sub_001160C0, 1, &name);
     args[0] = MEM32(screen + 4);
     args[1] = eax;
-    guest_call_cdecl_from(sub_00144310, 0x000CE9ACu, 2, args);
+    guest_call_cdecl(sub_00144310, 2, args);
     if (eax) {
         args[0] = eax;
-        guest_call_cdecl_from(sub_00118CE0, 0x000CE918u, 1, args);
+        guest_call_cdecl(sub_00118CE0, 1, args);
     }
 }
 
