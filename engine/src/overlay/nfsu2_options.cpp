@@ -150,7 +150,7 @@ static const OverlayRow g_rows[] = {
   {OV_GRAPHICS, 0, "Show FPS",
    "Shows two numbers in a corner: the top one is the frames shown each second, the bottom one is the slowest frame of that second, in milliseconds.",
    "Small numbers with a thin dark outline, no box. At the Xbox's 30 pictures a second the slowest frame is about 33 ms; 60 pictures a second is about 17 ms.",
-   "None. The top number is green at the game's own 30 and above, yellow below 29, red below 24. Cmd+Option+F also switches it.",
+   "None. The top number is green at 29 and above (the game's own 30), yellow below 29, red below 24. Cmd+Option+F also switches it.",
    k_off_on, COUNT(k_off_on), 0, 0, 0, "NFSU2_FPS_COUNTER", k_01, apply_fps_counter, 0, 0, 0, 0, 0},
   {OV_GRAPHICS, 0, "FPS Corner",
    "Chooses the corner of the screen where the two numbers are drawn.",
@@ -219,7 +219,7 @@ static const OverlayRow g_rows[] = {
    "Runs races at 60 pictures a second instead of the Xbox's 30, with a shorter game step.",
    "Smoother motion in races. Menus run at 60 either way.",
    "Not the Xbox's own physics: the game takes twice as many shorter steps. Measured: the cars feel the same, but "
-   "accelerate about 2 to 3 percent more slowly, so lap times and races can come out a little different. "
+   "take about 3 to 6 percent longer to reach 60 and 100 km/h, so lap times and races can come out a little different. "
    "Changes at once in the menus; during a race, from the next race, so a race never changes half way.",
    k_off_on, COUNT(k_off_on), 0, 0, 1, "NFSU2_FPS60", k_01, apply_fps60, 0, 0, 0, 0, 0},
 
