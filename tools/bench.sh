@@ -63,7 +63,7 @@ stage_def() {
     fx_off|fx_bloom|fx_ao|detail1|detail4|detail8)                                      # at the defaults' 4x and 16:9
                 WIN=1280x720; OPTS="reflections=1 scale=400 fxaa=1 aniso=16 square=1"
                 SENV="NFSU2_SCREEN=fit NFSU2_WIDE_VIEW=1 NFSU2_DETAIL_DISTANCE=4"
-                case "$1" in fx_bloom) SENV="$SENV NFSU2_EFFECTS=bloom" ;; fx_ao) SENV="$SENV NFSU2_EFFECTS=ssao" ;;
+                case "$1" in fx_bloom) SENV="$SENV NFSU2_EFFECTS=bloom" ;; fx_ao) SENV="$SENV NFSU2_AO=1 NFSU2_BLOOM=0.35" ;;
                   detail1) SENV="$SENV NFSU2_DETAIL_DISTANCE=1" ;; detail8) SENV="$SENV NFSU2_DETAIL_DISTANCE=8" ;; esac ;;
     defaults)   WIN=1280x720; OPTS="reflections=1 scale=400 fxaa=1 aniso=16 square=1"
                 SENV="NFSU2_SCREEN=fit NFSU2_WIDE_VIEW=1 NFSU2_DETAIL_DISTANCE=4" ;;

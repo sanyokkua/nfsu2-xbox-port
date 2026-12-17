@@ -51,6 +51,8 @@ and your saves and settings stay.
 - **120 fps is removed**: the game steps at least 1/60 s each time, so 120 pictures a second ran the game at double speed.
 - **Defaults back to the original:** the car models' level of detail, its switching distances and the reflection's redraw
   pattern are the Xbox's own again. Effects start Off; Master Volume at 100 %.
+- **Bloom + AO is removed** from Effects (now Off or Bloom): in the owner's play test the ambient occlusion shaded flat
+  road in hard light-and-dark bands under bridges and street lights. A saved Bloom + AO becomes Bloom.
 - Removed: Vibration (no row; the runtime cannot scale the rumble yet), Draw Distance (replaced by Detail Distance), the
   Performance Overlay row (now Show FPS), Reset page.
 

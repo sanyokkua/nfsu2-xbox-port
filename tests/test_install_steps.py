@@ -104,8 +104,17 @@ class MigrateSettings(Base):
                   "volume": "70", "keyboard": "2", "fps_counter": "1"}
         write(ini, "".join("%s=%s\n" % (k, values[k]) for k, _ in OLD_015))
         rc, _ = bash('migrate_settings "%s"; migrate_settings "%s"' % (ini, ini), self.env)
+        values["effects"] = "bloom"                            # Bloom + AO was removed: it becomes Bloom
         want = "".join("%s=%s\n" % (new, values[k]) for k, new in OLD_015 if new)
         self.assertEqual((rc, read(ini)), (0, want))
+
+    def test_bloom_and_ao_becomes_bloom(self):
+        """A 0.2.0 test install saved Effects as ssao; that choice is gone, so it loads as Bloom."""
+        ini = os.path.join(self.t, "settings.ini")
+        write(ini, "NFSU2_EFFECTS=ssao\nNFSU2_VOLUME=7\n")
+        rc, out = bash('migrate_settings "%s"; migrate_settings "%s"' % (ini, ini), self.env)
+        self.assertEqual((rc, read(ini)), (0, "NFSU2_EFFECTS=bloom\nNFSU2_VOLUME=7\n"))
+        self.assertEqual(len([l for l in out if "is now Bloom" in l]), 1)
 
     def test_the_table_has_no_key_the_old_game_never_wrote(self):
         _, lines = bash('for e in "${SETTINGS_MAP[@]}"; do echo "${e%% *}"; done', {})

@@ -1116,6 +1116,29 @@ they were (found by the review, not join-specific): a `call` keeps the caller's 
 a narrow `add` or `sub` computes `_cf` from the widened source, a shift by a zero count is taken to set flags, and a
 register-indirect `jmp` can reach targets the block graph does not list (such a path would not write the join's flags).
 
+## 33. Bloom + AO removed: hard bands on the road (2026-12-17)
+
+**Report.** Play test round 3 (owner's recording, 05:30 to the end): with Effects **Bloom + AO** the road under bridges
+and street lights showed hard light-and-dark bands and lines; switching to **Bloom** at the same spot removed them. This is
+the "lines on the road" of rounds 1 and 2 (section 30.1); Motion Blur did not change it (round 2, run 1).
+
+**Cause.** The ambient occlusion is a screen-space pass of this project's renderer (`nv2a_post.m`, taken from NFS
+Underground), not part of the game. It converts stored depth to distance with a guessed near and far (0.5, 10,000), predicts
+the surface around each pixel from one-pixel steps, and counts samples that fall behind that prediction. On long, flat,
+grazing road that prediction is not exact, so clean road is counted as hidden, in patches that follow the road's triangles.
+
+**Tried.** Predicting the surface in stored depth (z/w, exact on a flat surface) instead of distance. The AO view (`NFSU2_POST_DEBUG=1`,
+scripted race, steps 1,000 and 2,000, old against new build) still showed a grey band across the far road, so the fix was not
+clean, and it was dropped.
+
+**Fix.** The owner chose: fix it or remove it, keep Bloom. Effects is now **Off / Bloom**; `apply_fx` always sets
+`NFSU2_AO=0`. The renderer keeps the pass for tests (`NFSU2_AO=1` by hand; `tools/bench.sh fx_ao`). The installer's
+`migrate_settings` turns a saved `NFSU2_EFFECTS=ssao` into `bloom` (test `test_bloom_and_ao_becomes_bloom`).
+
+**Evidence.** ctest 23/23 (`nfsu2_table`: Effects has two choices, Bloom sets `NFSU2_AO=0`), installer step tests 32/32.
+Drawing only, as before: AO never changed a race (section 30, settings audit). Not checked again by the owner yet (round 4).
+NFS Underground uses the same pass; whether it shows the same bands there is not checked.
+
 ## Performance
 
 Measured on 2026-12-16 ([settings-audit.md](settings-audit.md) section 4) on a MacBook Pro M1 Pro, macOS 27, the

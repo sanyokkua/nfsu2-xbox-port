@@ -48,7 +48,7 @@ On top of the original it adds what makes it play well on a Mac:
 - **A sharper, wider picture**: 4:3, 16:9 or your screen's own shape (nothing is ever cut off), a wider view to the sides
   (Hor+), up to 8x the Xbox's resolution, anti-aliasing, 16x texture filtering, and a Detail Distance setting that keeps
   detailed models farther away.
-- **Optional effects**: bloom and ambient occlusion, a choice of gamma; the game's own motion blur and car reflections can
+- **Optional effects**: bloom, a choice of gamma; the game's own motion blur and car reflections can
   be switched.
 - **A settings menu over the game**, opened with Back + Start, F1 or Cmd+,. In a race it pauses the game. Every setting
   changes at once, with help on each.
@@ -202,7 +202,7 @@ Keys can be changed in the settings menu (Controls: choose a control, press Acce
 | | Car Reflections | Off, **On** (the Xbox's: some sides of the reflection every frame, the others every other frame), Every frame (all six sides each frame) |
 | | Detail Distance | Original, 2x, **4x**, 6x, 8x: how far detailed buildings, trees, signs and cars stay before the game swaps to simpler models |
 | | Gamma | **Original**, Modern (brighter), Warm |
-| | Effects | **Off**, Bloom, Bloom + AO (ambient occlusion) |
+| | Effects | **Off**, Bloom |
 | | Motion Blur | Off, **On** (the game's own speed blur) |
 | Sound | Master Volume | 0% to 100%, **100%** (the game's own sliders for music, speech and effects are in its Options > Audio) |
 | Controls | Keyboard as Controller | Off, **Without a controller**, Always |
@@ -233,7 +233,7 @@ three alternated runs on an idle CPU, first race on an empty shader cache):
 | 2x | 30 fps | 4.2 ms | 364 MB | 380 MB |
 | 3x | 30 fps | 7.5 ms | 415 MB | 435 MB |
 | Defaults (4x, 16:9, Effects Off, Detail 4x) | 30 fps (p99 34.1 ms) | 10.8 to 10.9 ms | 458 to 481 MB | 0.5 GB |
-| 4x with Bloom / Bloom + AO | 30 fps | 11.8 / 10.75 ms | 494 MB | 0.5 GB |
+| 4x with Bloom | 30 fps | 11.8 ms | 494 MB | 0.5 GB |
 | Detail Distance Original / 8x (defaults otherwise) | 30 fps | 11.6 / 9.0 ms | 458 MB | 0.5 GB |
 | 6x | 29.99 fps (a few late frames caught up) | 13.4 ms | 696 MB | 0.8 GB |
 | 8x | 29.4 fps: **the game runs about 2 % slower** (p99 63 ms) | 21.7 ms | 969 MB | 1.2 GB |
@@ -299,8 +299,8 @@ To back up your progress, copy `saves/`. To remove the game, use **Remove** in t
   the game after the update was not tested.
 - **Hard-edged light and shadow on the road** (for example under the overpasses): the road's light is baked into its
   vertex colours, and on large road triangles its edges are straight. 0.1.5 draws the same textures and light; with
-  **Motion Blur On** (the default) the game softens these patches at speed, and **Effects: Bloom + AO** darkens the road
-  along walls. Not changed; whether the Xbox shows the same is not proven (docs/PORTING.md section 30.1).
+  **Motion Blur On** (the default) the game softens these patches at speed. The worst hard bands came from the ambient
+  occlusion effect, which is removed (section 33). Not changed otherwise; whether the Xbox shows the same is not proven (docs/PORTING.md section 30.1).
 - **Two races with the same input can differ in traffic**: the race start moves by a step with load timing. Physics and
   controls are not affected.
 - **The profile-name keyboard** shows no labels on several keys (not investigated).
