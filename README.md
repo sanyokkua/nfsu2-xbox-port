@@ -57,16 +57,16 @@ On top of the original it adds what makes it play well on a Mac:
 - **Controllers and keyboard**: any controller macOS knows; the keyboard, with keys you can change.
 - **An installer app** that reads your disc image, builds the game and can rebuild or remove it later, keeping your saves.
 
-Status of 0.2.0, on an M1 Pro with macOS 27 (checked with scripted input; the evidence is in
+Status of 0.2.0, on an M1 Pro with macOS 27 (checked with scripted input and three play tests with a pad; the evidence is in
 [docs/PORTING.md](docs/PORTING.md)):
 
 | Area | Status |
 |---|---|
 | Boot, intro movies, menus, profiles | work; hold A skips a movie |
 | Quick Race (circuit) | works, at 30 and at 60 fps; a race replays step for step at any picture setting |
-| Free roam | works at the start of the Career (Bayview car park, 4 minutes of driving); the rest of the city not checked |
-| Career, saves | a new profile is made and saved; a Career was not played on 0.2.0 |
-| Controller and keyboard | scripted input through the game's own pad reads; not played by a person on 0.2.0 |
+| Free roam | works: driven across the city in the play tests |
+| Career, saves | works: Career races, shops and garage played, saved and loaded in the play tests |
+| Controller and keyboard | played with a pad in the play tests; keyboard checked with scripted input |
 | Settings menu | every row proven or marked in the running game: [docs/settings-audit.md](docs/settings-audit.md) |
 | Installer | install, Stop, Rebuild, Remove and the update from 0.1.5 checked headless from the DMG; the window's choose and update screens seen |
 
@@ -191,7 +191,7 @@ Keys can be changed in the settings menu (Controls: choose a control, press Acce
 | Section | Setting | Choices (default in bold) |
 |---|---|---|
 | Graphics | Display mode | Window, **Full Screen** (F11 also switches it, for this run) |
-| | Resolution Scale | 1x, 1.5x, 2x, 2.5x, 3x, **4x**, 5x, 6x, 7x, 8x. On an M1 Pro 6x still holds the game's 30 fps; 8x does not (about 29.4: the game runs about 2 % slower) |
+| | Resolution Scale | 1x, 1.5x, 2x, 2.5x, 3x, **4x**, 5x, 6x, 7x, 8x. On an M1 Pro 6x still holds the game's 30 fps; 8x does not (about 29.4: the game runs about 2 % slower). With the 60 fps tweak, 3x is the most stable |
 | | Picture | 4:3 (the Xbox's), **16:9**, Screen (your display's shape, up to 16:9: no bars on a 16:10 Mac). Never cut |
 | | Wide view | **Game's own** (the Xbox's 16:9: the 4:3 width with less above and below), Hor+ (the 4:3 height with more at the sides; races can come out slightly different). Only at 16:9 and Screen |
 | | Show FPS | **Off**, On (also **Cmd+Option+F**): frames shown each second on top, the slowest frame of that second in milliseconds below |
@@ -238,6 +238,11 @@ three alternated runs on an idle CPU, first race on an empty shader cache):
 | 6x | 29.99 fps (a few late frames caught up) | 13.4 ms | 696 MB | 0.8 GB |
 | 8x | 29.4 fps: **the game runs about 2 % slower** (p99 63 ms) | 21.7 ms | 969 MB | 1.2 GB |
 
+**In play with the 60 fps tweak** (the owner's play test on 2026-12-17, the same M1 Pro, full screen, Picture Screen,
+Hor+, Bloom, free roam and Career races): **3x held a steady 60 fps**. 4x held 60 too, except in thick tyre smoke (a
+burnout), where it dropped to about 30 for a moment. 5x and 7x dropped below 60 more often. For 60 fps on an M1 Pro, choose
+3x; for the Xbox's 30, 6x still holds.
+
 GPU figures vary by 2 to 3 ms between runs of the same setting, so Effects and Detail Distance cost nothing measurable
 here. The whole bench: [docs/settings-audit.md](docs/settings-audit.md), section 4.
 
@@ -279,15 +284,14 @@ To back up your progress, copy `saves/`. To remove the game, use **Remove** in t
 ## Known issues and limits
 
 - **The settings menu pauses a race from the start countdown on**: during the intro fly-by it waits and pauses as the
-  countdown starts; it does not pause the game's own pause menu or anything outside a race. The results screen, split
-  screen and Career races were not checked.
+  countdown starts; it does not pause the game's own pause menu or anything outside a race. The results screen and split
+  screen were not checked.
 - **The 60 fps tweak changes the game**: every step is half as long and the cars take about 3 to 6 % longer to reach 60
   and 100 km/h, so lap times and races can come out a little different. It is off by default. The default (30 fps) is the Xbox's own.
   **There is no 120 fps**: the game would run at double speed.
-- **Not played by a person on 0.2.0.** Races, free roam and menus were checked with scripted input; one track (Resort
-  Loop, Quick Race circuit) and one car carry the step-by-step proofs.
-- **Free roam was checked at the start of the Career only** (the Bayview car park); long drives across the city and other
-  districts were not.
+- **Played by one person on one Mac.** Three play tests with a pad (2026-12-16 and 17: Quick Race, Career races, free
+  roam across the city, shops, garage) found no open glitch. One track (Resort Loop, Quick Race circuit) and one car carry
+  the step-by-step proofs.
 - **No Vibration row**: this runtime has no way to scale the controller's rumble. Vibration with a real pad was not checked
   on 0.2.0.
 - **No controller button pictures**: the game shows the Xbox's own button pictures; the runtime has no hook to replace them.
@@ -297,10 +301,6 @@ To back up your progress, copy `saves/`. To remove the game, use **Remove** in t
   when a saved profile is loaded is written but was not seen run.
 - **Saves from 0.1.5:** the update copies them to the new place (checked file by file), but loading a real 0.1.5 profile in
   the game after the update was not tested.
-- **Hard-edged light and shadow on the road** (for example under the overpasses): the road's light is baked into its
-  vertex colours, and on large road triangles its edges are straight. 0.1.5 draws the same textures and light; with
-  **Motion Blur On** (the default) the game softens these patches at speed. The worst hard bands came from the ambient
-  occlusion effect, which is removed (section 33). Not changed otherwise; whether the Xbox shows the same is not proven (docs/PORTING.md section 30.1).
 - **Two races with the same input can differ in traffic**: the race start moves by a step with load timing. Physics and
   controls are not affected.
 - **The profile-name keyboard** shows no labels on several keys (not investigated).
@@ -314,10 +314,11 @@ To back up your progress, copy `saves/`. To remove the game, use **Remove** in t
   Hor+ is a choice; the game's own view is the default.
 - **Detail Distance** moves the model swaps farther out (seen on a taxi ahead in a race), but objects still swap to
   simpler models in the distance, as on the Xbox; only a few places were compared.
-- **Performance was measured on one M1 Pro.** Resolution Scale above 4x needs a fast Mac (see [Performance](#performance)).
+- **Performance was measured on one M1 Pro.** Resolution Scale above 4x needs a fast Mac; with the 60 fps tweak, 4x and up
+  drop below 60 in thick tyre smoke there (see [Performance](#performance)).
 - **Settings checked only in part** ([docs/settings-audit.md](docs/settings-audit.md)): Display mode, Show FPS, Master
   Volume and Reset all settings use code proven in the NFS Underground port, not re-run here; Keyboard as Controller Off
-  and Always, Gamma Warm, Resolution Scale 5x and 7x, and 60 fps above 1x were not run. The race functions shown for most
+  and Always, Gamma Warm and Resolution Scale 5x and 7x were not benched; 60 fps above 1x was checked only in play. The race functions shown for most
   pad buttons (e-brake, nitrous, shifts, look back, camera, reset) follow NFS Underground; no NFSU2 controller screen was
   found to check them against.
 - **Only the USA Xbox disc.**

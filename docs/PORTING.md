@@ -1139,6 +1139,15 @@ clean, and it was dropped.
 Drawing only, as before: AO never changed a race (section 30, settings audit). Not checked again by the owner yet (round 4).
 NFS Underground uses the same pass; whether it shows the same bands there is not checked.
 
+## 34. Play test round 3 (2026-12-17)
+
+The owner played about 15 minutes (recording 2026-12-17 10:15): free roam, garage and shops, a drift race and Career races,
+full screen, Picture Screen, Hor+, Bloom, Detail 8x, the 60 fps tweak, switching Resolution Scale from 10:35 on.
+**No glitches** were found (checked on frames every 6 to 20 seconds); the road bands are gone with AO removed (section 33).
+Frame rate on the M1 Pro: **3x a steady 60**; 4x 60 except in thick tyre smoke, where it fell to about 30 for a moment
+(counter 39 to 45 with the slowest frame 26 to 31 ms); 5x and 7x fell below 60 more often. The Resolution Scale help, the
+README and the settings audit carry these figures, marked as play-test figures, not bench ones.
+
 ## Performance
 
 Measured on 2026-12-16 ([settings-audit.md](settings-audit.md) section 4) on a MacBook Pro M1 Pro, macOS 27, the

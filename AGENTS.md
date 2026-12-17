@@ -16,15 +16,16 @@ The engine, overlay, installer and tools are those of the sibling NFS Undergroun
 
 | Area | Status |
 |---|---|
-| Boot, movies, menus, Quick Race | work on an M1 Pro, macOS 27 (scripted input) |
+| Boot, movies, menus, Quick Race, Career, free roam | work on an M1 Pro, macOS 27 (scripted input; owner play tests 2026-12-16/17, no open glitch) |
 | Game speed | the Xbox's step lock: 30 steps a second, bit-identical races (`docs/PORTING.md` "Game clock", "Determinism") |
 | 60 fps tweak | experimental, off by default; cars take about 3-6 % longer to reach 60 and 100 km/h; 120 fps not offered (the title's 1/60 floor makes it 2x) |
 | Settings menu (kit overlay) | every row live (no restart); every row proven or marked in `docs/settings-audit.md` (2026-12-16); bench ladder there |
-| Pause from the menu | in a driven race only; not during the race intro or the title's own pause; the start countdown is not paused (open) |
+| Pause from the menu | in a race, from the start countdown on; not during the intro fly-by or the title's own pause |
 | In-game Options > Video | Resolution Scale, Picture, Car Reflections rows, in step with the settings menu |
 | Installer (kit) | built in this repo; Swift tests 113/113, Python tests 116/116; headless install, Stop, Rebuild, Remove and the 0.1.5 update checked from the DMG |
 | Own code | the game layer (`engine/src/nfsu2_*`) written clean-room from fact sheets; engine, renderer, host and kernel are NFSU1's own |
-| Not done | Career played only to the first free roam; no play test by a person on 0.2.0; performance on one M1 Pro; remaining unlicensed upstream (below) |
+| Effects | Off / Bloom; Bloom + AO removed 2026-12-17 (it shaded road in bands, `docs/PORTING.md` section 33) |
+| Not done | performance on one M1 Pro (with 60 fps: 3x steady, 4x dips in tyre smoke); remaining unlicensed upstream (below) |
 
 ## Layout
 

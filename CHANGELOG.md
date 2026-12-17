@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 (2026-12-16)
+## 0.2.0 (2026-12-17)
 
 The port moves to the porting kit's installer and settings menu, runs races at the Xbox's own speed, and the code that came
 from other ports is gone: the engine is the sibling NFS Underground port's own, and the game layer was written again for
@@ -46,7 +46,7 @@ and your saves and settings stay.
 - **Game speed: races run at the Xbox's own step**, 30 a second, whatever your Mac does. A race now comes out the same at
   every Resolution Scale, picture shape and effect, and after a hitch (checked step by step). Before, each step took the Mac's
   frame time, so the physics changed with the frame rate.
-- **60 fps is a Tweak**, off by default. It changes the game: the cars take about 3 to 6 % longer to reach 60 and 100 km/h,
+- **60 fps is a Tweak**, off by default. On an M1 Pro, 3x is the most stable scale for it (4x dips in thick tyre smoke). It changes the game: the cars take about 3 to 6 % longer to reach 60 and 100 km/h,
   so lap times and races can come out a little different. Changed during a race, it starts with the next race.
 - **120 fps is removed**: the game steps at least 1/60 s each time, so 120 pictures a second ran the game at double speed.
 - **Defaults back to the original:** the car models' level of detail, its switching distances and the reflection's redraw
