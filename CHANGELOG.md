@@ -38,6 +38,9 @@ and your saves and settings stay.
   Screen; it now moves out at once.
 - **The game's own Options > Video** has Resolution Scale, Picture and Car Reflections rows; a change in either place shows
   in both.
+- **Locked shop parts stay locked.** Car Specialties let you into Spinners and Split Hoods before the game unlocks them;
+  Spinners then showed an empty list, an internal part name and the car without tyres. It was a translation bug that
+  dropped one check of the game; 0.1.5 had it right.
 - **Hold A to skip a movie** (1.5 s).
 - **Your volume levels are kept** between runs (the game's own Options > Audio sliders).
 - **Game speed: races run at the Xbox's own step**, 30 a second, whatever your Mac does. A race now comes out the same at
@@ -60,7 +63,10 @@ and your saves and settings stay.
   NFSU2Deadware's patches and the old installer and menu are gone. A structure review found no translated code.
 - Lifter: NFSU1's lifter needs two new seeds on this disc beside the 289 of 0.1.x (`0x00150106`, code it gave an empty
   body; `0x00257291`, a setter after a byte table); the stub check notes one reviewed jump-table misdecode (`0x00257295`).
-  19,941 functions are translated.
+  19,941 functions are translated. A conditional jump reached from two compares of different widths (`cmp cl, 5` and
+  `cmp edi, eax`) now reads the compare snapshot instead of a never-taken fallback; this changes 10 functions, among them
+  the part-category lock (`sub_00146150`, `docs/PORTING.md` section 30) and a streamed-section skip test (`sub_001CB460`),
+  which moves the race start by 4 game steps: a race no longer replays as in earlier 0.2.0 builds.
 - Step lock: every main-loop step (`sub_001890C0`) gets the title's flip interval in NTSC vblanks; flips are paced to the
   vblanks owed; more than 4 steps behind is given up (a pause, never a burst). The race starts with the rounding carry at 0.
   A step clock feeds the one race-state counter read (a collision tag) and the car sound objects' timers.

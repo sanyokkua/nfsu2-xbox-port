@@ -850,9 +850,8 @@ Next step: a draw-by-draw capture of the frame at step 3600.
 
 **Seen** (recording 25:36 to 25:46 and 26:10 to 26:26): Car Specialties > Spinners on the 240SX: an empty item row, the
 name `HATCHBACK02 TI` (the start of the game's internal part name `HATCHBACK02 TIRE`, found in the disc's car data),
-Visual Rating 0.00, and the car without tyres; leaving the category brings the wheels back. **Not reproduced**: it
-needs a Career save with a car at the shop, which the test tools cannot reach yet; not compared with 0.1.5. Whether the
-game shows this for a car with stock rims (spinners fit aftermarket rims) is not proven.
+Visual Rating 0.00, and the car without tyres; leaving the category brings the wheels back. **Fixed** in section 30:
+Spinners should have been locked; a lifter bug unlocked it.
 
 ### 29.6 Detail Distance "no difference"
 
@@ -877,11 +876,65 @@ the large window (load timing). Not fixed; left for the step-lock work (section 
 | 6:40 to 7:20 | the race at Picture 4:3 | fine |
 | 8:20 to 9:10 | HUD in the middle at 16:9 | 29.1, fixed |
 | throughout | FPS counter 30/33 or 60/17; 53, 56, 57 for a moment at screen changes and 47-58 while loading | no stutter in a race seen |
-| 25:36 to 26:26 | Spinners without tyres | 29.5 |
+| 25:36 to 26:26 | Spinners without tyres | 29.5, fixed (section 30) |
 | 28:20 | macOS screenshot tool over the game | the owner's, not the game |
 
 No flicker, missing geometry, wrong colours or cut menus were seen at one frame every 10 s, nor in the dense passes
 (the 4:3 and 16:9 races, the circuit race of shots 7-14, the shops).
+
+## 30. Spinners open when they should be locked: a lifter flag join (2026-12-17)
+
+**Seen** (owner's play test 2, 2026-12-16): with a Career save after the first races (Mazda MX-5, bank 25), Car
+Specialties lets the player into **Spinners**: an empty part row, the title `HATCHBACK02 TI` and the car without tyres
+(section 29.5). 0.1.5 with the same save shows Spinners with a lock. Reproduced in a throwaway HOME with a copy of that
+save, shop record 0 opened by a temporary watch request (not committed).
+
+**Cause** (proven). The lock of a part category comes from `sub_00146150` (slot, cdecl): it counts the slot's parts for
+the player's car type that are unlocked. For slot `0x1D` (spinners) it keeps only parts whose attribute `0xCE7D8DB5`
+equals the car type's byte `+0xDC` and whose attribute `0xEBB03E66` is the hash of `SPINNER` (`0xC8D1A75E`); for slot 9
+only parts with `(byte +5 & 0x1F) == 5`. Both tests end in one shared `jne` at `0x001461F9`: one edge comes from
+`cmp cl, 5` (8 bits), the other from `cmp edi, eax` (32 bits). The lifter's flag join (`_merge_flag_states` in
+`engine/xboxrecomp/tools/recomp/translator.py`) refused to merge compares of different widths, so that `jne` lifted to
+the `_flags` fallback, which nothing assigns: never taken, every part passed. Measured with temporary wrappers (TEST1
+save, same shop): the attribute values and the hash are the same in 0.1.5 and 0.2.0; 0.2.0 counted 325 spinner parts (70
+unlocked) where 0.1.5 counted 45 (none unlocked), and 57 against 10 for slot 9. So Spinners showed as open, and its
+part list had no real spinner for the car (the `HATCHBACK02 TIRE` part name in the title is a traffic car's tyre). 0.1.5's
+lifter handled this join, so 0.1.5 was right.
+
+**Fix** (`translator.py`, `lifter.py`). A join of `cmp` (or `test`) edges of different widths keeps the state as a
+width-free marker (`__cmp_any_width`, `__test_any_width`). Each edge already snapshots its operands zero-extended
+(`_fa`, `_fb`) and sign-extended (`_fas`, `_fbs`) from its own width, so every condition read from the snapshot is exact
+on both edges, except the sign flag (the top bit of the result at the compare's width): `js`/`jns` stay on the fallback.
+Unit tests in `test_flag_join.py` (merge, `setne`, `setl`, `setb`, and `sets` left alone). A full relift changes the lifted C
+of exactly 10 functions, one conditional jump each: `sub_0003B2D0`, `sub_00092120`, `sub_00093450`, `sub_00094170`,
+`sub_000D7970`, `sub_00105DB0`, `sub_00146150`, `sub_001CB460`, `sub_0025823B`, `sub_0033A276`. 0.1.5's lift resolved all
+10 the same way.
+
+**Evidence** (TEST1 save copy, Stadium store, shop record 0; shots kept with the session's scratch files):
+- Before (pre-fix lift, same source): Spinners and Split Hoods open; Return on Spinners shows `HATCHBACK02 TI`, Visual
+  Rating 0.00 and the car without tyres (`a2-before-cats.png`).
+- After: Window Tint, Hydraulics, Trunk Audio, Spinners, Split Hoods and Doors locked, Return on Spinners does nothing
+  (`a3-after-cats.png`, `a3-after-spin.png`, `a1-fix-cats.png`): the same set as 0.1.5 with the same save
+  (`b12-d.png`).
+- Lift: stubcheck 27 stubs, 0 real code. Python tests of the lifter: the runnable ones pass, as before the change.
+
+**Races change** (proven, cause found). The seeded proof race (Quick Race, first circuit, `NFSU2_SEED=1234ABCD`, the
+audit pad script, 170 s) is still exact run to run with the fix (two runs: 3,738 race steps identical), but it no longer
+matches the pre-fix build: the race starts 534 game-clock units (4 steps) earlier, the cars are identical through the
+countdown (race step 332) and differ from step 333, the green light. Bisected by taking chunks of the lift back from the
+pre-fix lift: `sub_001CB460` alone makes the whole difference (with it reverted, 3,718 of 3,718 steps identical to the
+pre-fix build; with the other 9 reverted, still different). It walks a list of streamed sections (`+0x298` count,
+`+0x29C` list) and, in two of its modes (`+0x168` 1 and 3), skips sections by their number (number / 100 + `0x40`: the
+letters `X` and `Y`, and the numbers 2400, 2500, 2600). Its skip test is the same kind of join (`cmp cx, 0xA28` 16 bits,
+`cmp al, 0x58` 8 bits), so before the fix it never skipped and loaded every section of the list. The fixed branch is the
+x86 code's own; whether the Xbox then starts this race at the same clock is not proven. Pad recordings made with earlier
+0.2.0 builds do not replay the same race any more.
+
+**Not fixed** (found on the way). 0.1.5's lifter resolves 31 more joins that this lifter still lifts to the never-taken
+fallback: edges with different setters (`sub` and `cmp`, `test` and `cmp`, `inc` and `add`, carries from different
+arithmetic), in `sub_00052820`, `sub_0017D350`, `sub_0022748E`, `sub_00284720`, `sub_002D6F30`, `sub_002D72F0`,
+`sub_002FFBE1`, `sub_0031C3AE`, `sub_0031C845` and 22 functions at `0x0047067C` to `0x00470CC8`. Each is a possible
+wrong branch; none is traced to a visible fault yet. The NFS Underground port shares this lifter (not checked there).
 
 ## Performance
 
