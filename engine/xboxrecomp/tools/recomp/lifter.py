@@ -384,6 +384,13 @@ ZF_FROM_DEST = frozenset({
     "adc", "sbb", "shl", "shr", "sar",
 })
 
+# A join of cmp (or test) edges that compare at different widths. The
+# translator passes this marker instead of either edge's state; every
+# condition but SF reads the snapshot exactly whatever the width (see
+# _merge_flag_states), so _make_condition answers it as the plain setter and
+# refuses only js/jns.
+ANY_WIDTH_SETTERS = {"cmp": "__cmp_any_width", "test": "__test_any_width"}
+
 # Additional instructions that modify EFLAGS (tracked but handled as generic)
 _EFLAGS_SETTERS = frozenset({
     "shld", "shrd", "rol", "ror", "rcl", "rcr",  # Shifts/rotates set CF
@@ -539,6 +546,14 @@ def _make_condition(jcc, flag_setter, flag_ops):
         if jcc in ("jne", "jnz"):
             return f"({dest} != 0)", desc
         return None
+
+    # cmp or test edges of different widths meeting at a join. Only SF
+    # depends on the width; everything else is read from the snapshot.
+    for kind, marker in ANY_WIDTH_SETTERS.items():
+        if flag_setter == marker:
+            if jcc in ("js", "jns"):
+                return None
+            flag_setter = kind
 
     # A cmp/test that is not fused with its jcc snapshots its operands into
     # _fa/_fb (zero-extended) and _fas/_fbs (sign-extended) at the point the

@@ -23,9 +23,13 @@ import sys
 from .config import va_to_file_offset, is_code_address
 from . import config as _config
 from .disasm import Disassembler
+from .lifter import ANY_WIDTH_SETTERS
 from .lifter import (Lifter, lift_basic_block, detect_seh_helpers,
                      _RESULT_SNAPSHOT_SETTERS, _as_addr_set,
                      detect_setjmp_helpers, _func_ident, _operand_width)
+
+
+_ANY_WIDTH_BASE = {marker: kind for kind, marker in ANY_WIDTH_SETTERS.items()}
 
 
 def _merge_flag_states(states):
@@ -50,14 +54,25 @@ def _merge_flag_states(states):
         if all(kind in SSE_COMPARES for kind, _ in states[1:]):
             return first
         return None
-    if first[0] in ("cmp", "test") and len(first[1]) == 2:
-        width = _operand_width(first[1][0]) or _operand_width(first[1][1])
-        for kind, ops in states[1:]:
-            if kind != first[0] or len(ops) != 2:
+    kind = _ANY_WIDTH_BASE.get(first[0], first[0])
+    if kind in ("cmp", "test") and len(first[1]) == 2:
+        widths = set()
+        for setter, ops in states:
+            if _ANY_WIDTH_BASE.get(setter, setter) != kind or len(ops) != 2:
                 return None
-            if (_operand_width(ops[0]) or _operand_width(ops[1])) != width:
-                return None
-        return first
+            widths.add(None if setter in _ANY_WIDTH_BASE
+                       else _operand_width(ops[0]) or _operand_width(ops[1]))
+        if len(widths) == 1 and None not in widths:
+            return first
+        # The edges compare at different widths: `cmp cl, 5` on one and
+        # `cmp edi, eax` on the other, both feeding one jne. The snapshot
+        # already holds each edge's operands zero- and sign-extended from its
+        # own width, so every condition read from it is exact on both edges --
+        # except SF, the top bit of the result at the compare's width, which a
+        # single expression cannot know. The marker carries that restriction
+        # to _make_condition. Refusing the merge instead lifted the jne to the
+        # `_flags` fallback, never taken: every part passed the shop filter.
+        return (ANY_WIDTH_SETTERS[kind], first[1])
     return _merge_zero_flag(states)
 
 
