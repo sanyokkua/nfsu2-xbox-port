@@ -298,8 +298,9 @@ To back up your progress, copy `saves/`. To remove the game, use **Remove** in t
 - **Saves from 0.1.5:** the update copies them to the new place (checked file by file), but loading a real 0.1.5 profile in
   the game after the update was not tested.
 - **Hard-edged light and shadow on the road** (for example under the overpasses): the road's light is baked into its
-  vertex colours, and on large road triangles its edges are straight. Not changed; whether the Xbox shows the same is not
-  proven (docs/PORTING.md section 30.1).
+  vertex colours, and on large road triangles its edges are straight. 0.1.5 draws the same textures and light; with
+  **Motion Blur On** (the default) the game softens these patches at speed, and **Effects: Bloom + AO** darkens the road
+  along walls. Not changed; whether the Xbox shows the same is not proven (docs/PORTING.md section 30.1).
 - **Two races with the same input can differ in traffic**: the race start moves by a step with load timing. Physics and
   controls are not affected.
 - **The profile-name keyboard** shows no labels on several keys (not investigated).

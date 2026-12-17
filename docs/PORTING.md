@@ -946,6 +946,36 @@ The 0.1.5 build was given a scratch pad replay of the same lap (never committed)
 **Not fixed; not proven:** no renderer cause was found, so nothing was changed in the drawing. A frame of both builds at
 the same car position (0.1.5 cannot replay exactly) or a console capture would settle whether the edge is the title's.
 
+**Third look: the bound textures, and the owner's settings (2026-12-17; the owner's second recorded lap
+`pad_bridge`, his `settings.ini` values, race steps 1580 to 1600 under the second overpass).**
+- **The textures and samplers bound to the lit road draws are the same in both builds** (a temporary probe in each
+  renderer, removed). Stage 2: the headlight picture at `0x024DA080`, A8R8G8B8 swizzled, 128x64, 4 levels; the guest
+  bytes of all 4 levels dumped from both are byte-identical; both upload level 0 and generate levels 1 to 3; filter
+  `0x02063E01` (min 6 = trilinear, mag 2 = linear), address `0x0303` (clamp, not border), 16x anisotropic, no LOD clamp;
+  0.1.5's "title no-mip" key (`0x40000`) does not apply (min filter 6, not 1 or 2) and its replacement hook has only the
+  button-prompt provider, so the cone and the road are the game's own in both. Stage 1: the 320x240 reflection target,
+  linear, no mips, no anisotropy in both. Stage 3 is a pass-through (no texture).
+- **The cone picture is soft in its data**: from its bright top (red 239) it falls off over 10 to 40 texels; only the
+  lower diagonal sides step from 0 to 12 within a texel.
+- **The headlight term draws no visible hard edge here.** The mux line (`T3.b` = 0.5; the raw `T3.b` rises 1.0 per
+  about a metre of road) falls where the cone picture is black, and the cone is magnified near the car. A test switch
+  that read stage 2 through a 3x3 blur 1.5 texels wide changed the frame at step 1596 by PSNR 62 dB, only on the cone's
+  sides beside the car. The straight-edged bright patch beside the car is in **v0**, the road's baked vertex colour
+  (Gouraud over large road triangles), as found above; v1 is nearly even there.
+- **What does differ between the owner's two set-ups is his settings**: 0.1.5 `effects=bloom`, `blur=on`; 0.2.0
+  Effects Bloom + AO, Motion Blur **Off**. At the same race step (the replays match the owner's race; drawing-only
+  settings), Motion Blur On lays the game's own soft copy of the street over the road at speed and smooths exactly these
+  patches (PSNR 36.2 against his 0.2.0 settings; the car and HUD stay sharp); AO darkens the road along the walls and
+  under the overpass edges (37.97 with AO off); his 0.1.5 settings give 33.3. So "smooth shade in 0.1.5, hard lines in
+  0.2.0" matches Motion Blur Off (and AO) in his 0.2.0 settings, not a renderer difference.
+- Step logs: the replay of this lap matches the owner's race except race steps 6343 to 6345, where one traffic car (c8)
+  differs in the last bits and then is the same again; Original runs and the test switch gave the same logs, so this is
+  not from drawing.
+
+Not changed: no renderer cause, so no fix. The blur test switch ("Headlight Edges: Original / Soft") was built and
+measured but is not on this branch, since it does not change what was reported. Not proven: the Xbox's own picture;
+that the owner's frames were taken with exactly these settings.
+
 ### 30.2 The menu pause is exact
 
 Two pairs, each a pad pause (Start for 3 steps, A to resume) against a menu pause (F1 by the test tool, then the same A):
