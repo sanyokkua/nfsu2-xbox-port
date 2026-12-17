@@ -930,11 +930,52 @@ letters `X` and `Y`, and the numbers 2400, 2500, 2600). Its skip test is the sam
 x86 code's own; whether the Xbox then starts this race at the same clock is not proven. Pad recordings made with earlier
 0.2.0 builds do not replay the same race any more.
 
-**Not fixed** (found on the way). 0.1.5's lifter resolves 31 more joins that this lifter still lifts to the never-taken
-fallback: edges with different setters (`sub` and `cmp`, `test` and `cmp`, `inc` and `add`, carries from different
-arithmetic), in `sub_00052820`, `sub_0017D350`, `sub_0022748E`, `sub_00284720`, `sub_002D6F30`, `sub_002D72F0`,
-`sub_002FFBE1`, `sub_0031C3AE`, `sub_0031C845` and 22 functions at `0x0047067C` to `0x00470CC8`. Each is a possible
-wrong branch; none is traced to a visible fault yet. The NFS Underground port shares this lifter (not checked there).
+**The other joins (fixed 2026-12-17).** 0.1.5's lifter also resolved 31 more joins that this lifter lifted to the
+never-taken fallback: edges with different setters (`sub` and `cmp`, `test` and `cmp`, `inc` and `add`, carries from
+different arithmetic).
+
+*Fix* (`translator.py`, `lifter.py`). When the paths into a block set the flags in ways no one expression answers, the
+block gets a "materialized" state: each path writes the flags it set into `_ezf`, `_ecf`, `_esf`, `_eof`, `_epf` at its
+end, just before its closing branch, and the join's consumers read those. Each path's values come from its own setter
+(the saved operands or result, `_cf`); OF is exact for `add` and `sub` at 8, 16 and 32 bits, 0 after `test`, `and`,
+`or`, `xor`, SF != (less) after `cmp`, and top bit XOR CF after a one-bit `shl`; SSE compares give their unordered
+table. Only the flags some consumer reads are written. The cheaper join markers of the fix above stay; a function whose
+consumer asks a marker something it cannot answer (`js` after compares of two widths, for example) uses the
+materialized state instead. A consumer that still has no answer (a path with unknown flags, after `mul` or entered
+from data) stays on `_flags` and the lift prints `WARNING flag join: <function> <address> ...`, with a count at the end
+(`tools/relift.sh` shows it). Tests: `test_flag_join.py` (each setter pair, `js`/`jns`, carries, OF), and
+`test_flag_join_runtime.py`, which compiles the lifted joins against the runtime header and checks 27 setter-pair and
+condition cases over 324 register sets each against a model of the x86 flags.
+
+*What changes.* A full relift changes exactly the 31 functions above and no other; in each, only the join: the
+added variables, one flag write per path into the join and the consumer itself (`if (_flags /* jne */)` becomes
+`if (!_ezf)`); checked against the x86 code with Capstone:
+- `sub_00052820` (`test eax, eax` / `sub ecx, 2`, `jne`): a front-end option step, value (i +- 1) mod 4 that skips
+  values by a mode at `+0x1C50`; before, modes 0 and 2 took every value.
+- `sub_0017D350` (`sub edx, 0x10` / `sub edx, 8`, `jns`): the `HUFF` decompressor (header `HUFF`, version 1, used in
+  `ZZDATA*.BIN`); before, its bit refill there ran every time.
+- `sub_00284720` (`test ecx, 0xFFF00000` / `cmp edx, edi`, `jne`): a state matcher that sets bit `0x4000000` of
+  `[ebx+8]` when two records agree; before, it always set it. Not identified further.
+- `sub_002D6F30`, `sub_002D72F0` (`sub eax, 4` / `add eax, 4`, `dec eax`, `jle`): SIMD minimum and maximum of a float
+  array (status codes -8 and -6 in their wrappers, next to the RealCore audio files); before, they read one value past
+  the end when the count ran out.
+- `sub_002FFBE1` (XNET), `sub_0031C3AE`, `sub_0031C845` (XONLINE): network code, not used offline.
+- `sub_0022748E` and 22 functions at `0x0047067C` to `0x00470CC8` (`XON_RD`, a data section): data decoded as code;
+  they keep 231 warned consumers (unknown paths, `jo` after `add`).
+
+*Evidence* (seeded proof race, Quick Race first circuit, `NFSU2_SEED=1234ABCD`, the audit pad script, 170 s; the
+owner's bridge lap `pad_bridge`, his settings, 330 s; throwaway HOMEs): the race before the fix and after it is identical
+over 3,736 race steps, and the fixed build twice in a row is identical; the bridge replay is identical over 15,624 race
+steps, and its frames at race steps 1474, 1504, 1580, 1590, 1596 and 1600 are byte-identical before and after (a first
+version of the fix whose lift differs from the final one only in the `XON_RD` functions). So none of the changed
+branches changes this race or the road under the bridges. Stub check 27 stubs, 0 real code; `tools/smoke.sh` OK; ctest
+23/23; the lifter's Python tests fail the same 11 as before the change.
+
+*Not proven:* that the `HUFF` refill branch and the option step run anywhere in these runs (no probe was made), the
+effect on Career or other tracks, and the NFS Underground port, which shares this lifter (not relifted there). Kept as
+they were (found by the review, not join-specific): a `call` keeps the caller's flag state, `neg` negates as `int32_t`,
+a narrow `add` or `sub` computes `_cf` from the widened source, a shift by a zero count is taken to set flags, and a
+register-indirect `jmp` can reach targets the block graph does not list (such a path would not write the join's flags).
 
 ## Performance
 

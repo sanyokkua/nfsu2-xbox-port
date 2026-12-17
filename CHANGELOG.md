@@ -67,6 +67,11 @@ and your saves and settings stay.
   `cmp edi, eax`) now reads the compare snapshot instead of a never-taken fallback; this changes 10 functions, among them
   the part-category lock (`sub_00146150`, `docs/PORTING.md` section 30) and a streamed-section skip test (`sub_001CB460`),
   which moves the race start by 4 game steps: a race no longer replays as in earlier 0.2.0 builds.
+- Lifter: a conditional jump reached from paths that set the flags with different instructions (`sub` and `cmp`,
+  `test` and `cmp`, `inc` and `add`, different carries) now reads the flags each path wrote at its end instead of a
+  never-taken fallback. This changes 31 functions, among them the `HUFF` decompressor, a front-end option step and the
+  SIMD float minimum and maximum (`docs/PORTING.md` section 30); the seeded proof race and the owner's bridge lap are
+  unchanged. A jump that still has no answer is a lift-time warning.
 - Step lock: every main-loop step (`sub_001890C0`) gets the title's flip interval in NTSC vblanks; flips are paced to the
   vblanks owed; more than 4 steps behind is given up (a pause, never a burst). The race starts with the rounding carry at 0.
   A step clock feeds the one race-state counter read (a collision tag) and the car sound objects' timers.
