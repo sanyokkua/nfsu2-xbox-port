@@ -926,6 +926,26 @@ softer to the owner at another place. Evidence (scratch, not in the repo): `road
 `road-inputs-v0-v1-t2-q-r1474-1504-1529-1590.png`, `road-mux-base-never-always.png`,
 `road-reflection-target-r1474-1590.png`, `road-owner-dd1-wv0.png`, `road-instancing-on-off.png`.
 
+**Second look against 0.1.5 (2026-12-17; the freeze tool of section 31, the owner's lap, race steps 1590 and 1596).**
+The 0.1.5 build was given a scratch pad replay of the same lap (never committed). It is not step-locked: its car runs
+0.8 to 7 m off ours and traffic differs, so frames were matched by the camera's eye position, not by step.
+- Per-draw inputs agree. The road draws read the vertex colour from a per-vertex array (29 to 33 colours per draw,
+  continuous across piece joins; the "one flat colour" of the earlier v0 view was a capture error). The vertex program,
+  the combiner words, the headlight projector constants (c116 to c119 row lengths equal to 4 digits, c122 equal) and the
+  headlight texture's registers are the same. Views of v0, v1, t2 and q (t3.b) look alike in both builds.
+- The hard diagonal edges next to the car are the side edges of the projected headlight (t2) where it falls on the
+  road close to the car, inside lit (`00020421`) pieces. Anisotropic filtering off and Effects bloom-only or off leave
+  them.
+- An independent read of both renderers (texture decode and mips, sampler, LOD, interpolation, uv / w, targets, final
+  combiner) found no difference that sharpens this edge; both ignore the filter's LOD bias field (`0x1E01`, about -2).
+- What differs in the comparisons: 0.1.5 at its defaults draws the title's own 16:9 view in the window (projection
+  x / y scale 1.221 / 2.211), the owner's settings here (Screen, Hor+) draw the 4:3 vertical angle (1.052 / 1.573), a
+  view about 1.4 times taller that shows the road beside and in front of the car where the headlight's edges are
+  sharpest. Ours with the title's own 16:9 view has 0.1.5's exact projection; the edge is still drawn there.
+
+**Not fixed; not proven:** no renderer cause was found, so nothing was changed in the drawing. A frame of both builds at
+the same car position (0.1.5 cannot replay exactly) or a console capture would settle whether the edge is the title's.
+
 ### 30.2 The menu pause is exact
 
 Two pairs, each a pad pause (Start for 3 steps, A to resume) against a menu pause (F1 by the test tool, then the same A):
@@ -964,7 +984,8 @@ players (the step log of the owner's replay is identical without the switches, c
     word, which the NV2A register does not have, so the pixel program is built for it like any other state;
   - `blend=`, `ztest=`, `zwrite=`, `fog=` (0 or 1), `vconst=<idx>:x,y,z,w`: overrides for the same draws;
   - `dump=<file>`: the next frame's draw list (index, primitive, index and vertex counts, stage word, program slot,
-    transform path, colour and depth targets, blend, depth, fog, the four textures, attribute pointers and formats);
+    transform path, colour and depth targets, blend, depth, fog, the four textures, attribute pointers and formats),
+    with `consts=<idx list>` those vertex constants added to each line;
   - once per change: `poke=<guest addr>:<hex bytes>`, `shot=<stem>` (the next picture as `<stem>.bmp`), `step=1` (one
     more step, then hold again), `run=1` (go on).
 
