@@ -38,6 +38,19 @@
  *   NFSU2_FLIP_STATS=1     every 600 flips: the flip interval in vblanks (histogram) and in wall ms (p50/p95/max).
  *   NFSU2_SHOTS=<stem>:<step>,<step>...  the picture of those race steps as <stem>_r<step>.bmp (the renderer writes it
  *                          at the next flip, with the RECOMP_GL_DUMP_SURF targets), for before/after comparisons.
+ *   NFSU2_FREEZE=<r>       freeze and tweak, for render bugs: stop the game before the step after race step r (the
+ *                          picture NFSU2_SHOTS's r shows; use with NFSU2_PAD_REPLAY to get there) and redraw the last
+ *                          frame the GPU received every 1/60 s (the executor replays its methods, without fences, traps
+ *                          and flip counters), so draw controls show at once.
+ *   NFSU2_DEBUG_CTL=<file> the control file, read again whenever it changes (also while running). One key=value a line:
+ *                          renderer: hide=, only=, pick= <draw indices, a-b ranges>; match=shp:<stage word hex>;
+ *                          view=final|v0|v1|t0|t1|t2|t3|fog|a|white (that input instead of the combiner's result);
+ *                          blend=, ztest=, zwrite=, fog= <0|1>; vconst=<idx>:x,y,z,w; dump=<file> (the next frame's
+ *                          draw list: index, prim, counts, stage word, vp slot, targets, blend, depth, fog, textures,
+ *                          attribute pointers; consts=<idx list> adds those vertex constants). view and the
+ *                          overrides act on the picked or matched draws, else all.
+ *                          once per change: poke=<guest addr hex>:<bytes hex>; shot=<stem> (<stem>.bmp); step=1 (one
+ *                          step, then hold again); run=1 (go on). Draw indices count from 0 in each frame.
  *
  * The hooks (nfsu2_hooks.c) call in from the game thread (step, flip, pad, clock reads) and the vblank handler. */
 #include "nfsu2_game.h"
@@ -49,6 +62,7 @@
 #include <time.h>
 #include <pthread.h>
 #include <unistd.h>
+#include <sys/stat.h>
 
 #include <xbox/xboxrecomp.h>
 
@@ -538,6 +552,95 @@ static void shots(void)
         }
 }
 
+/* ---- freeze and tweak (tests only) ---------------------------------------------------------------------------- */
+
+/* The executor's frame replay and the renderer's draw controls (nv2a_backend.h, mtl_renderer.h). */
+extern void nv2a_pb_freeze_record(int on);
+extern void nv2a_pb_freeze_hold(int on);
+__attribute__((weak)) void nv2a_mtl_debug_ctl(const char *text) { (void)text; }
+
+/* The control file, read again when it changes: its draw controls go to the renderer; poke, shot, step and run act
+ * once per change. Returns 1 for step, 2 for run, else 0. */
+static int ctl_poll(void)
+{
+    static const char *path;
+    static struct timespec seen;
+    static int init;
+    struct stat st;
+    char *text, *line;
+    FILE *f;
+    long n;
+    int act = 0;
+
+    if (!init) {
+        init = 1;
+        path = getenv("NFSU2_DEBUG_CTL");
+    }
+    if (!path || !*path || stat(path, &st) != 0
+        || (st.st_mtimespec.tv_sec == seen.tv_sec && st.st_mtimespec.tv_nsec == seen.tv_nsec))
+        return 0;
+    seen = st.st_mtimespec;
+    if (!(f = fopen(path, "rb")))
+        return 0;
+    text = malloc(65537);
+    n = text ? (long)fread(text, 1, 65536, f) : 0;
+    fclose(f);
+    if (!text)
+        return 0;
+    text[n] = 0;
+    nv2a_mtl_debug_ctl(text);
+    for (line = text; line && *line; line = strchr(line, '\n') ? strchr(line, '\n') + 1 : NULL) {
+        unsigned addr;
+        char arg[512];
+        if (sscanf(line, "poke=%x:%511[0-9a-fA-F]", &addr, arg) == 2) {
+            for (size_t k = 0; arg[k] && arg[k + 1]; k += 2) {
+                unsigned b;
+                sscanf(arg + k, "%2x", &b);
+                *((volatile uint8_t *)xbox_GetMemoryOffset() + addr + k / 2) = (uint8_t)b;
+            }
+            fprintf(stderr, "[freeze] poke %08X: %s\n", addr, arg);
+        } else if (sscanf(line, "shot=%511[^\n]", arg) == 1) {
+            nv2a_mtl_shot(arg);
+        } else if (!strncmp(line, "step=1", 6)) {
+            act = 1;
+        } else if (!strncmp(line, "run=1", 5)) {
+            act = 2;
+        }
+    }
+    free(text);
+    fprintf(stderr, "[freeze] control file read (race step %ld)\n", s_race_step);
+    return act;
+}
+
+/* NFSU2_FREEZE=<r>: hold the game before the step after race step r, so the picture is that of NFSU2_SHOTS's r,
+ * and let the executor redraw it until the control file says step=1 (one more step, then hold) or run=1. */
+static void freeze(void)
+{
+    static long at = -2;
+    if (at == -2) {
+        const char *v = getenv("NFSU2_FREEZE");
+        at = v && *v ? strtol(v, NULL, 10) : -1;
+        if (at >= 0)
+            nv2a_pb_freeze_record(1);
+    }
+    if (at < 0 || s_race_step != at + 1) {
+        ctl_poll();
+        return;
+    }
+    fprintf(stderr, "[freeze] held after race step %ld\n", at);
+    nv2a_pb_freeze_hold(1);
+    for (;;) {
+        int act = ctl_poll();
+        if (act) {
+            at = act == 1 ? s_race_step : -1;
+            break;
+        }
+        usleep(20000);
+    }
+    nv2a_pb_freeze_hold(0);
+    fprintf(stderr, "[freeze] %s\n", at >= 0 ? "one step" : "running");
+}
+
 static void stall(void)
 {
     static long at = -2, ms;
@@ -596,6 +699,7 @@ void nfsu2_steplock_after_step(void)
             memdump();
             shots();
             stall();
+            freeze();
             nfsu2_overlay_test_step(s_race_step);
         }
     }

@@ -967,6 +967,20 @@ static void test_stage_queries(void)
     EXPECT(cs.w[XL_CS_FINAL0] == 7 && cs.w[XL_CS_FINAL1] == 8 && cs.w[XL_CS_STAGES] == 9);
     EXPECT(cs.w[XL_CS_STAGE_INPUT] == 10);
 
+    /* the freeze tool's debug view: bits above the 20-bit register; none = the combiner's result */
+    memset(&cs, 0, sizeof cs);
+    cs.w[XL_CS_STAGES] = 1u | (uint32_t)XL_VIEW_V1 << XL_VIEW_SHIFT;
+    EXPECT(xl_debug_view(&cs) == XL_VIEW_V1 && xl_stage_mode(&cs, 0) == 1 && xl_stage_mode(&cs, 3) == 0);
+    {
+        XlText t = { 0 };
+        EXPECT(xl_emit_pixel(&t, &cs, 1) && t.buf && strstr(t.buf, "c = float4((in.col1).rgb, 1.0);"));
+        xl_text_release(&t);
+        cs.w[XL_CS_STAGES] = 1u;
+        EXPECT(xl_debug_view(&cs) == XL_VIEW_FINAL);
+        EXPECT(xl_emit_pixel(&t, &cs, 1) && t.buf && !strstr(t.buf, "c = float4(("));
+        xl_text_release(&t);
+    }
+
     memset(&cs, 0, sizeof cs);
     /* modes: stage 0 PROJECT2D, 1 CUBE, 2 PASS_THROUGH, 3 DEPENDENT_AR */
     cs.w[XL_CS_STAGES] = 1u | 3u << 5 | 4u << 10 | 15u << 15;

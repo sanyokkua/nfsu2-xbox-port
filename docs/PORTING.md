@@ -833,6 +833,7 @@ menu at step 40, five presses ignored during the fly-by, the sixth taken (`the g
 uninterrupted one from the first steps after the resume; this is the same for the driving pause that was already there
 (run fix-drive), and the pad-only pause is exact, so it comes from the pad input around the menu, not from the pause.
 Not traced further. Not tested: Career races, drag and drift starts, a menu opened during the loading screen.
+*Update (section 30.2): the menu pause is exact; the difference came from the race start, not the menu.*
 
 ### 29.4 Lines across the road ahead of the car (shots 2-14)
 
@@ -844,7 +845,7 @@ the street-light pools of the world, not with the screen.
 chains off, bloom + AO + motion blur off, 16x filtering off with FXAA off, Detail Distance Original (all these runs).
 Blanking the 320x240 road-reflection target changes 0.19 % of the picture (the reflection is not what draws the
 road's light). **Cause not found**; not compared with 0.1.5 at the same place (0.1.5 cannot replay the seeded race).
-Next step: a draw-by-draw capture of the frame at step 3600.
+Next step: a draw-by-draw capture of the frame at step 3600. *Done in section 30.1.*
 
 ### 29.5 Spinners show no tyres (shots 15-16)
 
@@ -866,7 +867,8 @@ this circuit what it changes is small; the README's known issue stands.
 Runs at Picture Screen in the default (display-sized) window started the race one game step later on the game clock
 (`+134` at race step 0), and a traffic car then differs from step 201. The same shape in a 1280x800 window, and 16:9,
 16:10, 1.5 and 1.7, are identical to 4:3. So it is not the picture shape; the race start's phase depends on something of
-the large window (load timing). Not fixed; left for the step-lock work (section 19).
+the large window (load timing). Not fixed; left for the step-lock work (section 19). *Update (section 30.3): it is not
+the window: a 1280x720 window did the same.*
 
 ### 29.8 Other things seen in the recording
 
@@ -882,7 +884,144 @@ the large window (load timing). Not fixed; left for the step-lock work (section 
 No flicker, missing geometry, wrong colours or cut menus were seen at one frame every 10 s, nor in the dense passes
 (the 4:3 and 16:9 races, the circuit race of shots 7-14, the shops).
 
-## 30. Spinners open when they should be locked: a lifter flag join (2026-12-17)
+## 30. Play test round 2: road light bands, menu pause, race start (2026-12-16)
+
+Test route: the owner's recorded lap (Quick Race, 240SX, 1 lap, 9,327 race steps at 60 fps, seed 1234ABCD) replayed with
+`NFSU2_PAD_REPLAY` and the owner's settings (full screen, Picture Screen, Hor+, Detail 8x, ambient occlusion, motion blur
+off, keyboard). A replay counts only when its step log matches the owner's (field 1, race steps only).
+
+### 30.1 Hard-edged light and shadow bands on the road
+
+**Seen** (owner recording, race timer 21.45 to 24.96, two overpasses): the road ahead turns from lit to dark within a few
+frames, and under the bridges it shows several straight-edged dark and lit bands instead of one shadow per bridge.
+Reproduced in the replay at race steps 1420 to 1620 (timer = 21.55 s at step 1474; every 6 steps, all matching the
+owner's race).
+
+**Found** (draw-by-draw capture of steps 1474 and 1504, a 400x4 pixel road patch, temporary switches since removed):
+- The road is one draw per road piece, vertex program at slot 36, blending off, so the piece's pixels are written once.
+  The combiner: stage 0 `t2 * v1 + v0` (t2 the 128x64 headlight picture projected from the car, v1 a per-vertex point
+  light), stage 1 MUX on `saturate(q) >= 0.5` (q the headlight projector's depth): lit `t0 * that`, else `t0 * v0`;
+  stage 2 `(r0.a * t1 + r0) * 2` (t1 the 320x240 reflection target).
+- Shown one input at a time: v0 (the vertex colour, attribute 1, D3DCOLOR, stored in the title's vertex buffer) carries
+  the lit/dark change; t2 and q only draw the headlight cone (its hard edge is the MUX by design); t1 holds dim
+  reflections only. Forcing the MUX either way leaves the bands.
+- The same road piece (same vertex address, hash of its 24 vertices' bytes, same state) is drawn with identical data in
+  both frames. The vertex colours themselves hold the light: bright values (`9B8B70`) where street-light pools are baked
+  and dark ones (`3D3831`) under the bridges, per vertex of large road triangles. So the hard straight edges follow the
+  road mesh's triangle edges, and the lit/dark change is the car passing from baked-lit to baked-dark road.
+- Not instancing: with `RECOMP_VK_INSTANCE=0` the four steps look the same (race matched the owner's). The road pieces
+  are never merged anyway: each has its own vertex address, which the merge requires to be equal.
+- Not the settings: Detail Distance Original, and Hor+ off with effects off, show the same bands. The owner's 0.1.5
+  recording (14.37.04, 02:20) also alternates lit and dark road.
+
+**Gap found on the way (not fixed):** the title's road program writes its fog value to `oFog.w`; the renderer reads
+`oFog.x` (0 here), so the final combiner's fog alpha is always 0. xemu remaps oFog writes to x ("the most significant
+masked component"), uses linear fog `p0 + d * p1 - 1` (here params 1, 1: the value itself) and 1.0 with fog off.
+Reading `.w` for this program changed the road only slightly at these steps (`road-fog-x-vs-w.png`), so it is not the
+band; making fog right needs a check of every scene (0.1.5 had the same gap).
+
+**Not fixed; not proven:** whether the Xbox shows these edges the same (no console capture), and why 0.1.5's frames look
+softer to the owner at another place. Evidence (scratch, not in the repo): `road-r1420-1600-every6.png`,
+`road-inputs-v0-v1-t2-q-r1474-1504-1529-1590.png`, `road-mux-base-never-always.png`,
+`road-reflection-target-r1474-1590.png`, `road-owner-dd1-wv0.png`, `road-instancing-on-off.png`.
+
+**Second look against 0.1.5 (2026-12-17; the freeze tool of section 31, the owner's lap, race steps 1590 and 1596).**
+The 0.1.5 build was given a scratch pad replay of the same lap (never committed). It is not step-locked: its car runs
+0.8 to 7 m off ours and traffic differs, so frames were matched by the camera's eye position, not by step.
+- Per-draw inputs agree. The road draws read the vertex colour from a per-vertex array (29 to 33 colours per draw,
+  continuous across piece joins; the "one flat colour" of the earlier v0 view was a capture error). The vertex program,
+  the combiner words, the headlight projector constants (c116 to c119 row lengths equal to 4 digits, c122 equal) and the
+  headlight texture's registers are the same. Views of v0, v1, t2 and q (t3.b) look alike in both builds.
+- The hard diagonal edges next to the car are the side edges of the projected headlight (t2) where it falls on the
+  road close to the car, inside lit (`00020421`) pieces. Anisotropic filtering off and Effects bloom-only or off leave
+  them.
+- An independent read of both renderers (texture decode and mips, sampler, LOD, interpolation, uv / w, targets, final
+  combiner) found no difference that sharpens this edge; both ignore the filter's LOD bias field (`0x1E01`, about -2).
+- What differs in the comparisons: 0.1.5 at its defaults draws the title's own 16:9 view in the window (projection
+  x / y scale 1.221 / 2.211), the owner's settings here (Screen, Hor+) draw the 4:3 vertical angle (1.052 / 1.573), a
+  view about 1.4 times taller that shows the road beside and in front of the car where the headlight's edges are
+  sharpest. Ours with the title's own 16:9 view has 0.1.5's exact projection; the edge is still drawn there.
+
+**Not fixed; not proven:** no renderer cause was found, so nothing was changed in the drawing. A frame of both builds at
+the same car position (0.1.5 cannot replay exactly) or a console capture would settle whether the edge is the title's.
+
+**Third look: the bound textures, and the owner's settings (2026-12-17; the owner's second recorded lap
+`pad_bridge`, his `settings.ini` values, race steps 1580 to 1600 under the second overpass).**
+- **The textures and samplers bound to the lit road draws are the same in both builds** (a temporary probe in each
+  renderer, removed). Stage 2: the headlight picture at `0x024DA080`, A8R8G8B8 swizzled, 128x64, 4 levels; the guest
+  bytes of all 4 levels dumped from both are byte-identical; both upload level 0 and generate levels 1 to 3; filter
+  `0x02063E01` (min 6 = trilinear, mag 2 = linear), address `0x0303` (clamp, not border), 16x anisotropic, no LOD clamp;
+  0.1.5's "title no-mip" key (`0x40000`) does not apply (min filter 6, not 1 or 2) and its replacement hook has only the
+  button-prompt provider, so the cone and the road are the game's own in both. Stage 1: the 320x240 reflection target,
+  linear, no mips, no anisotropy in both. Stage 3 is a pass-through (no texture).
+- **The cone picture is soft in its data**: from its bright top (red 239) it falls off over 10 to 40 texels; only the
+  lower diagonal sides step from 0 to 12 within a texel.
+- **The headlight term draws no visible hard edge here.** The mux line (`T3.b` = 0.5; the raw `T3.b` rises 1.0 per
+  about a metre of road) falls where the cone picture is black, and the cone is magnified near the car. A test switch
+  that read stage 2 through a 3x3 blur 1.5 texels wide changed the frame at step 1596 by PSNR 62 dB, only on the cone's
+  sides beside the car. The straight-edged bright patch beside the car is in **v0**, the road's baked vertex colour
+  (Gouraud over large road triangles), as found above; v1 is nearly even there.
+- **What does differ between the owner's two set-ups is his settings**: 0.1.5 `effects=bloom`, `blur=on`; 0.2.0
+  Effects Bloom + AO, Motion Blur **Off**. At the same race step (the replays match the owner's race; drawing-only
+  settings), Motion Blur On lays the game's own soft copy of the street over the road at speed and smooths exactly these
+  patches (PSNR 36.2 against his 0.2.0 settings; the car and HUD stay sharp); AO darkens the road along the walls and
+  under the overpass edges (37.97 with AO off); his 0.1.5 settings give 33.3. So "smooth shade in 0.1.5, hard lines in
+  0.2.0" matches Motion Blur Off (and AO) in his 0.2.0 settings, not a renderer difference.
+- Step logs: the replay of this lap matches the owner's race except race steps 6343 to 6345, where one traffic car (c8)
+  differs in the last bits and then is the same again; Original runs and the test switch gave the same logs, so this is
+  not from drawing.
+
+Not changed: no renderer cause, so no fix. The blur test switch ("Headlight Edges: Original / Soft") was built and
+measured but is not on this branch, since it does not change what was reported. Not proven: the Xbox's own picture;
+that the owner's frames were taken with exactly these settings.
+
+### 30.2 The menu pause is exact
+
+Two pairs, each a pad pause (Start for 3 steps, A to resume) against a menu pause (F1 by the test tool, then the same A):
+- 30 fps, pause at race step 1000, resume 1200: both paused at game step 3367 (race step 1003); step logs identical over
+  all 2,224 race steps.
+- 60 fps, pause at 600, resume 900: both frozen from 604 to 903; identical over 3,852 race steps.
+The run without a pause differed from both from step 201 (traffic car c6), but its race started 134 game-clock units
+later (`clk` at race step 0): that is the race-start effect of 30.3, not the menu. The "Open" note of 29.3 had the same
+cause. No change made.
+
+### 30.3 The race start moves with load timing
+
+The game clock at race step 0 differs between runs of the same build and settings by about 67 or 134 units
+(1052461 / 1052528 / 1052595 in four replays of the owner's lap; 1057784 / 1057918 in the pause runs). With the same
+start the races match step for step; with another start a traffic car differs from about step 27 to 201. It happens in a
+1280x720 window too. Of the replays with renderer-only debug switches, those that started at the owner's clock matched the
+owner's race and the ones that started 67 units later left it at step 27; so it is load timing, not the window or what is
+drawn. For a player it
+only means two races with identical input can differ in traffic; physics and controls are untouched.
+
+## 31. Freeze and tweak: a render debug tool (2026-12-16)
+
+For render bugs that need many looks at one moment of a race. Off unless its variables are set; nothing changes for
+players (the step log of the owner's replay is identical without the switches, ctest passes).
+
+- `NFSU2_FREEZE=<r>` with `NFSU2_PAD_REPLAY`: the game thread stops before the step after race step r, so the picture
+  is the one `NFSU2_SHOTS` writes for r. The executor keeps the methods of the last frame the GPU received (up to its
+  `FLIP_STALL`) and, while the game is held, runs them again every 1/60 s on its own thread, leaving out what the title
+  would see (semaphore releases, software-method traps, the pattern-object fence, flip counters). Vertex and texture data
+  are read from guest memory as usual; the game does not run, so they stay as they were.
+- `NFSU2_DEBUG_CTL=<file>`: read again whenever its time stamp changes (also while the game runs). One `key=value` a line:
+  - draws (numbered from 0 in each frame): `hide=`, `only=`, `pick=` with lists and ranges (`3,7,10-20`),
+    `match=shp:00020421` (by the stage program word);
+  - `view=final|v0|v1|t0|t1|t2|t3|fog|a|white`: that input (rgb) instead of the combiner's result, for the picked or
+    matched draws (all draws when neither is given). The renderer carries the choice in bits 24-27 of the stage program
+    word, which the NV2A register does not have, so the pixel program is built for it like any other state;
+  - `blend=`, `ztest=`, `zwrite=`, `fog=` (0 or 1), `vconst=<idx>:x,y,z,w`: overrides for the same draws;
+  - `dump=<file>`: the next frame's draw list (index, primitive, index and vertex counts, stage word, program slot,
+    transform path, colour and depth targets, blend, depth, fog, the four textures, attribute pointers and formats),
+    with `consts=<idx list>` those vertex constants added to each line;
+  - once per change: `poke=<guest addr>:<hex bytes>`, `shot=<stem>` (the next picture as `<stem>.bmp`), `step=1` (one
+    more step, then hold again), `run=1` (go on).
+
+A new control text is taken at the next flip, so a frame never mixes two settings. Limits: a poke to vertex data may not
+show while the renderer keeps that data cached; no keys (F9/F10) yet, the control file does it.
+
+## 32. Spinners open when they should be locked: a lifter flag join (2026-12-17)
 
 **Seen** (owner's play test 2, 2026-12-16): with a Career save after the first races (Mazda MX-5, bank 25), Car
 Specialties lets the player into **Spinners**: an empty part row, the title `HATCHBACK02 TI` and the car without tyres

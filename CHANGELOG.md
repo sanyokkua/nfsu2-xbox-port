@@ -65,7 +65,7 @@ and your saves and settings stay.
   body; `0x00257291`, a setter after a byte table); the stub check notes one reviewed jump-table misdecode (`0x00257295`).
   19,941 functions are translated. A conditional jump reached from two compares of different widths (`cmp cl, 5` and
   `cmp edi, eax`) now reads the compare snapshot instead of a never-taken fallback; this changes 10 functions, among them
-  the part-category lock (`sub_00146150`, `docs/PORTING.md` section 30) and a streamed-section skip test (`sub_001CB460`),
+  the part-category lock (`sub_00146150`, `docs/PORTING.md` section 32) and a streamed-section skip test (`sub_001CB460`),
   which moves the race start by 4 game steps: a race no longer replays as in earlier 0.2.0 builds.
 - Step lock: every main-loop step (`sub_001890C0`) gets the title's flip interval in NTSC vblanks; flips are paced to the
   vblanks owed; more than 4 steps behind is given up (a pause, never a burst). The race starts with the rounding carry at 0.
