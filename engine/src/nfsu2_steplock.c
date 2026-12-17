@@ -47,7 +47,8 @@
  *                          view=final|v0|v1|t0|t1|t2|t3|fog|a|white (that input instead of the combiner's result);
  *                          blend=, ztest=, zwrite=, fog= <0|1>; vconst=<idx>:x,y,z,w; dump=<file> (the next frame's
  *                          draw list: index, prim, counts, stage word, vp slot, targets, blend, depth, fog, textures,
- *                          attribute pointers). view and the overrides act on the picked or matched draws, else all.
+ *                          attribute pointers; consts=<idx list> adds those vertex constants). view and the
+ *                          overrides act on the picked or matched draws, else all.
  *                          once per change: poke=<guest addr hex>:<bytes hex>; shot=<stem> (<stem>.bmp); step=1 (one
  *                          step, then hold again); run=1 (go on). Draw indices count from 0 in each frame.
  *

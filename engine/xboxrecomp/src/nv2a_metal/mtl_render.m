@@ -2488,6 +2488,7 @@ typedef struct { unsigned n; uint32_t v[256]; } DbgList;
 typedef struct {
     int on;
     DbgList hide, only, pick;       /* draw indices */
+    DbgList consts;                 /* vertex constants to add to each draw list line */
     int match;                      /* pick by the stage program word too */
     uint32_t match_shp;
     int view, blend, ztest, zwrite, fog;     /* -1: as the title set it */
@@ -2543,6 +2544,7 @@ void nv2a_mtl_debug_ctl(const char *text)
             if (!strcmp(key, "hide")) dbg_list(&c.hide, val);
             else if (!strcmp(key, "only")) dbg_list(&c.only, val);
             else if (!strcmp(key, "pick")) dbg_list(&c.pick, val);
+            else if (!strcmp(key, "consts")) dbg_list(&c.consts, val);
             else if (!strcmp(key, "match")) c.match = sscanf(val, "shp:%x", &c.match_shp) == 1;
             else if (!strcmp(key, "blend")) c.blend = atoi(val);
             else if (!strcmp(key, "ztest")) c.ztest = atoi(val);
@@ -2604,6 +2606,12 @@ static void dbg_draw(const Nv2aRawBatch *b)
             fprintf(g_dbg_out, " %08X:%u:%u:%u",
                     b->direct[a].ptr ? (uint32_t)(b->direct[a].ptr - guest_ptr(0)) : 0u, b->direct[a].type,
                     b->direct[a].size, b->direct[a].stride);
+        for (unsigned k = 0; k < g_dbg.consts.n; k++) {
+            uint32_t ci = g_dbg.consts.v[k];
+            if (b->vp_consts && ci < b->vp_const_count)
+                fprintf(g_dbg_out, " c%u=%g,%g,%g,%g", ci, b->vp_consts[ci][0], b->vp_consts[ci][1], b->vp_consts[ci][2],
+                        b->vp_consts[ci][3]);
+        }
         fputc('\n', g_dbg_out);
     }
     if (dbg_has(&g_dbg.hide, i) || (g_dbg.only.n && !dbg_has(&g_dbg.only, i)))
