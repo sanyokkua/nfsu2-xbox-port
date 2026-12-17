@@ -878,7 +878,7 @@ the window: a 1280x720 window did the same.*
 | 6:40 to 7:20 | the race at Picture 4:3 | fine |
 | 8:20 to 9:10 | HUD in the middle at 16:9 | 29.1, fixed |
 | throughout | FPS counter 30/33 or 60/17; 53, 56, 57 for a moment at screen changes and 47-58 while loading | no stutter in a race seen |
-| 25:36 to 26:26 | Spinners without tyres | 29.5, fixed (section 30) |
+| 25:36 to 26:26 | Spinners without tyres | 29.5, fixed (section 32) |
 | 28:20 | macOS screenshot tool over the game | the owner's, not the game |
 
 No flicker, missing geometry, wrong colours or cut menus were seen at one frame every 10 s, nor in the dense passes
