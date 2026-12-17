@@ -80,8 +80,10 @@ Only the **USA Xbox disc** works (the European and Japanese editions have anothe
 | A circuit race; Picture "Screen" fills a 16:10 window | Free roam at the start of the Career |
 | ![The game's Options > Video with the port's three rows](docs/screenshots/game-options-video.jpg) | ![The game's own 16:9 next to Hor+](docs/screenshots/wide-view.jpg) |
 | The game's own Options > Video: Resolution Scale, Picture, Car Reflections | Wide view: the game's own 16:9 (left) and Hor+ (right), same place |
+| ![The settings menu over a paused game](docs/screenshots/settings-menu.jpg) | |
+| The settings menu (F1, Cmd+, or Back + Start), opened in free roam: the game pauses | |
 
-Taken on an M1 Pro from test runs (a window, Resolution Scale 4x unless the shot says otherwise).
+Taken on an M1 Pro from test runs (a window, Resolution Scale 4x unless the shot says otherwise); the menu from the owner's play test (full screen, 5x).
 
 ## What you need
 
