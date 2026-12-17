@@ -851,7 +851,7 @@ Next step: a draw-by-draw capture of the frame at step 3600. *Done in section 30
 
 **Seen** (recording 25:36 to 25:46 and 26:10 to 26:26): Car Specialties > Spinners on the 240SX: an empty item row, the
 name `HATCHBACK02 TI` (the start of the game's internal part name `HATCHBACK02 TIRE`, found in the disc's car data),
-Visual Rating 0.00, and the car without tyres; leaving the category brings the wheels back. **Fixed** in section 30:
+Visual Rating 0.00, and the car without tyres; leaving the category brings the wheels back. **Fixed** in section 32:
 Spinners should have been locked; a lifter bug unlocked it.
 
 ### 29.6 Detail Distance "no difference"
