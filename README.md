@@ -99,7 +99,9 @@ Taken on an M1 Pro from test runs (a window, Resolution Scale 4x unless the shot
 ## Install
 
 1. **Download** `NFS-Underground-2-0.2.0.dmg` from [Releases](https://github.com/sanyokkua/nfsu2-xbox-port/releases/latest),
-   open it and drag **NFS Underground 2 Installer** to Applications.
+   open it. **NFS Underground 2 Installer** runs right from the disk image: copying it to Applications is not
+   needed. It is not a launcher: once the game is installed you can delete it; open it from the DMG again to update or
+   remove the game.
 2. **Open it.** The installer isn't notarized by Apple, so the first time macOS refuses. Close that message (don't move it to
    the Trash), go to **System Settings > Privacy & Security**, scroll to the message about it, click **Open Anyway** and
    confirm.
