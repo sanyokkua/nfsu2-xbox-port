@@ -67,12 +67,10 @@ def test_loop_head_inherits_flags_from_both_predecessors():
     assert "CMP_EQ" in code or "== 0" in code, code
 
 
-def test_disagreeing_predecessors_keep_the_fallback():
+def test_disagreeing_predecessors_write_their_own_flags():
     # Two predecessors reach the jz: one after `sub`, one after `inc`, whose
-    # flags come from a different operand. The join must not merge them into
-    # one guessed state; each predecessor computes its own ZF into a variable
-    # instead (translator.py _materialised_joins). The `_flags` fallback this
-    # used to keep was a constant: the jz never branched.
+    # flags come from a different operand. Neither state may be inherited as
+    # the other's; each path writes the ZF it computed, and the jz reads that.
     #   +0  sub eax, ecx
     #   +2  jmp +3            -> the jz at +5
     #   +4  inc edx           (falls through to the jz, different flag source)
@@ -85,10 +83,11 @@ def test_disagreeing_predecessors_keep_the_fallback():
              b"\xC3")             # ret
     code = _translate(image)
     assert "_flags /*" not in code, code
-    assert code.count("/* flags for loc_") == 2, code
+    assert code.count("_ezf = ((_fa == 0)) ? 1 : 0") == 2, code
+    assert "if (_ezf)" in code, code
 
 
 if __name__ == "__main__":
     test_loop_head_inherits_flags_from_both_predecessors()
-    test_disagreeing_predecessors_keep_the_fallback()
+    test_disagreeing_predecessors_write_their_own_flags()
     print("ok")

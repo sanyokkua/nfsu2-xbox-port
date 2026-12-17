@@ -1,5 +1,98 @@
 # Changelog
 
+## 0.2.0 (2026-12-17)
+
+The port moves to the porting kit's installer and settings menu, runs races at the Xbox's own speed, and the code that came
+from other ports is gone: the engine is the sibling NFS Underground port's own, and the game layer was written again for
+this game. Installed an earlier version? Open the new installer and choose **Rebuild**: it does not ask for the disc again,
+and your saves and settings stay.
+
+### For players
+
+- **New installer.** Drop your disc image or the game's folder on its window: it reads the image where it is, shows what it
+  found (game, region, whether this port can use it) before anything is written, and lets you choose where the app, the
+  game's files, the saves and the logs go. Each step shows its own bar and time. You can **Stop** at any moment; it then
+  removes what it wrote. Opening it again offers **Play**, **Rebuild** and **Remove** (Remove keeps your saves unless you
+  tick the box).
+- **Saves move to `saves/xboxrecomp/UDATA`** (and `TDATA`). The update **copies** your old saves there: the old files stay
+  where they were, and a save that is already in the new place is never overwritten.
+- **Settings carry over** from 0.1.x: display mode, gamma, effects, volume, keyboard, the FPS counter, and the game's own
+  Options rows and volume levels. The old Frame Rate line is dropped (see "Game speed").
+- **New settings menu** over the game: **Back + Start**, **F1** (fn+F1 on a MacBook) or **Cmd+,**. Graphics, Sound,
+  Controls, Tweaks and Other, with what each setting does, what you will see and what to watch out for. Every setting
+  changes at once, without a restart. At the bottom: Exit Game and Close Menu.
+- **The settings menu pauses a race**: opened while you drive, it brings up the game's own pause menu, so the race clock
+  stops. Choose Resume Race to drive on. This now includes the start countdown: opened during the race intro, the menu
+  pauses the game as soon as the countdown begins (the intro itself ignores the pause). Outside a race the game is left
+  alone.
+- **New rows:** **Wide view** (**Game's own** by default, or Hor+: the 4:3 height with more at the sides; Hor+ makes races
+  come out slightly different, because the game handles the cars it can see differently); **Detail
+  Distance** (Original to 8x: detailed models stay farther away); **Motion Blur** (the game's own speed blur, On or Off);
+  **Car Reflections: Every frame** (all six sides of the reflection each frame); **Show FPS** with its corner and size;
+  **Keyboard as Controller**, with keys you can change and a test for the controller and the keys.
+- **Resolution Scale** now goes 1x to 8x; **Picture** is 4:3 (the Xbox's), 16:9 or Screen (your display's shape). Nothing
+  is cut off any more: the old 16:10 crop and the movie crop are gone.
+- **The race HUD sits nearer the screen edges** on a wide picture (minimap, speedometer, position and lap panels): 40
+  points (of 480) farther out than the game's own 16:9 places, at every wide shape; 4:3 is the Xbox layout, centred texts
+  stay centred. Found in the first play test: a race started at 4:3 kept its HUD in the middle after a change to 16:9 or
+  Screen; it now moves out at once.
+- **The game's own Options > Video** has Resolution Scale, Picture and Car Reflections rows; a change in either place shows
+  in both.
+- **Locked shop parts stay locked.** Car Specialties let you into Spinners and Split Hoods before the game unlocks them;
+  Spinners then showed an empty list, an internal part name and the car without tyres. It was a translation bug that
+  dropped one check of the game; 0.1.5 had it right.
+- **Hold A to skip a movie** (1.5 s).
+- **Your volume levels are kept** between runs (the game's own Options > Audio sliders).
+- **Game speed: races run at the Xbox's own step**, 30 a second, whatever your Mac does. A race now comes out the same at
+  every Resolution Scale, picture shape and effect, and after a hitch (checked step by step). Before, each step took the Mac's
+  frame time, so the physics changed with the frame rate.
+- **60 fps is a Tweak**, off by default. On an M1 Pro, 3x is the most stable scale for it (4x dips in thick tyre smoke). It changes the game: the cars take about 3 to 6 % longer to reach 60 and 100 km/h,
+  so lap times and races can come out a little different. Changed during a race, it starts with the next race.
+- **120 fps is removed**: the game steps at least 1/60 s each time, so 120 pictures a second ran the game at double speed.
+- **Defaults back to the original:** the car models' level of detail, its switching distances and the reflection's redraw
+  pattern are the Xbox's own again. Effects start Off; Master Volume at 100 %.
+- **Bloom + AO is removed** from Effects (now Off or Bloom): in the owner's play test the ambient occlusion shaded flat
+  road in hard light-and-dark bands under bridges and street lights. A saved Bloom + AO becomes Bloom.
+- Removed: Vibration (no row; the runtime cannot scale the rumble yet), Draw Distance (replaced by Detail Distance), the
+  Performance Overlay row (now Show FPS), Reset page.
+
+### Technical
+
+- **Own code.** The engine (runtime, lifter, Metal renderer and effects, Mac host, guest kernel, USB pad), the kit's overlay
+  and installer, and the tools come from NFS Underground 0.2.0 (`nfsu-xbox-port` `e5b7d5d`), which are its own code. The
+  game layer (`engine/src/nfsu2_*`: hooks, step lock, pause, picture, detail, movies, volumes, Options rows) was written
+  clean-room from fact sheets about the game. nfsu2-sw's `recomp_manual.c`, nfsu2-ios's host and renderer,
+  NFSU2Deadware's patches and the old installer and menu are gone. A structure review found no translated code.
+- Lifter: NFSU1's lifter needs two new seeds on this disc beside the 289 of 0.1.x (`0x00150106`, code it gave an empty
+  body; `0x00257291`, a setter after a byte table); the stub check notes one reviewed jump-table misdecode (`0x00257295`).
+  19,941 functions are translated. A conditional jump reached from two compares of different widths (`cmp cl, 5` and
+  `cmp edi, eax`) now reads the compare snapshot instead of a never-taken fallback; this changes 10 functions, among them
+  the part-category lock (`sub_00146150`, `docs/PORTING.md` section 32) and a streamed-section skip test (`sub_001CB460`),
+  which moves the race start by 4 game steps: a race no longer replays as in earlier 0.2.0 builds.
+- Lifter: a conditional jump reached from paths that set the flags with different instructions (`sub` and `cmp`,
+  `test` and `cmp`, `inc` and `add`, different carries) now reads the flags each path wrote at its end instead of a
+  never-taken fallback. This changes 31 functions, among them the `HUFF` decompressor, a front-end option step and the
+  SIMD float minimum and maximum (`docs/PORTING.md` section 32); the seeded proof race and the owner's bridge lap are
+  unchanged. A jump that still has no answer is a lift-time warning.
+- Step lock: every main-loop step (`sub_001890C0`) gets the title's flip interval in NTSC vblanks; flips are paced to the
+  vblanks owed; more than 4 steps behind is given up (a pause, never a burst). The race starts with the rounding carry at 0.
+  A step clock feeds the one race-state counter read (a collision tag) and the car sound objects' timers.
+- Proof tools: `NFSU2_SEED`, `NFSU2_PAD_STEPS`, `NFSU2_STEP_LOG`, `NFSU2_STALL`, `NFSU2_PROBE`, `NFSU2_SHOTS`,
+  `NFSU2_WATCH` (see `AGENTS.md`). The extras that make a race replay exactly (a random state of its own for the sound code
+  and one particle emitter, a fixed race start) are on only with `NFSU2_SEED` (owner's decision, 2026-12-16).
+- Picture: the title's own 16:9 is Vert-; Picture and Wide view follow `xbox_video_aspect()` every frame (projection ratio,
+  2D width, HUD offset, a live re-shift of the HUD packages). Detail Distance scales the scenery size test
+  (`sub_001C6900`) and divides the car LOD tables.
+- Renderer: `nv2a_mtl_no_speed_blur` drops exactly the title's speed-blur composite; Every frame sets every flag of the
+  reflection face schedule. Both are drawing only (step logs identical at 1x and 4x).
+- Installer fixes found in the end-to-end test: the update screen's changelog scrolls, wrapped items show whole and
+  **bold** shows as bold; Remove with "delete my saves" no longer leaves an empty folder; the DMG check says why when the
+  DMG cannot be mounted. Space needed: 3.5 GB.
+- Docs: a new README, AGENTS.md, `installer/README.md`, the research in `docs/research/`, the migration sections in
+  `docs/PORTING.md`. The old patch folder `docs/upstream-patches/` is gone.
+- Credits: none of NFSU2Deadware's or SpeedBreaker's code is left, so NFSU2Deadware's license file is removed; the README
+  still thanks LeoDeadware.
+
 ## 0.1.5 (2026-11-28)
 
 - Settings menu: the Frame Rate help now says that 120 fps needs a Resolution Scale of 2x or less.

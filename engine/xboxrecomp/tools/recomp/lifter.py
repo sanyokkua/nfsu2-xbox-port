@@ -384,6 +384,127 @@ ZF_FROM_DEST = frozenset({
     "adc", "sbb", "shl", "shr", "sar",
 })
 
+# A join of cmp (or test) edges that compare at different widths. The
+# translator passes this marker instead of either edge's state; every
+# condition but SF reads the snapshot exactly whatever the width (see
+# _merge_flag_states), so _make_condition answers it as the plain setter and
+# refuses only js/jns.
+ANY_WIDTH_SETTERS = {"cmp": "__cmp_any_width", "test": "__test_any_width"}
+
+# A join whose paths set the flags in ways no single expression answers: `sub` on
+# one edge and `cmp` on the other, `test` and `cmp`, `inc` and `add`. Each such
+# path writes the flags it computed into these variables at its end, and the
+# join inherits this state, whose operands name the flags every path could
+# write. A condition needing any other flag gets None (the caller warns).
+EFLAGS_STATE = "__eflags"
+EFLAG_VARS = {"Z": "_ezf", "C": "_ecf", "S": "_esf", "O": "_eof", "P": "_epf"}
+_EFLAG_PROBE = (("Z", "je"), ("C", "jb"), ("S", "js"), ("O", "jo"),
+                ("P", "jp"))
+# Flags each consumer reads, by the condition code after the j/set/cmov.
+_CC_FLAGS = {
+    "e": "Z", "z": "Z", "ne": "Z", "nz": "Z",
+    "b": "C", "c": "C", "nae": "C", "ae": "C", "nb": "C", "nc": "C",
+    "be": "CZ", "na": "CZ", "a": "CZ", "nbe": "CZ",
+    "s": "S", "ns": "S", "o": "O", "no": "O",
+    "l": "SO", "nge": "SO", "ge": "SO", "nl": "SO",
+    "le": "ZSO", "ng": "ZSO", "g": "ZSO", "nle": "ZSO",
+    "p": "P", "pe": "P", "np": "P", "po": "P",
+}
+_EFLAG_COND = {
+    "e": "_ezf", "z": "_ezf", "ne": "!_ezf", "nz": "!_ezf",
+    "b": "_ecf", "c": "_ecf", "nae": "_ecf",
+    "ae": "!_ecf", "nb": "!_ecf", "nc": "!_ecf",
+    "be": "(_ecf || _ezf)", "na": "(_ecf || _ezf)",
+    "a": "(!_ecf && !_ezf)", "nbe": "(!_ecf && !_ezf)",
+    "s": "_esf", "ns": "!_esf", "o": "_eof", "no": "!_eof",
+    "l": "(_esf != _eof)", "nge": "(_esf != _eof)",
+    "ge": "(_esf == _eof)", "nl": "(_esf == _eof)",
+    "le": "(_ezf || _esf != _eof)", "ng": "(_ezf || _esf != _eof)",
+    "g": "(!_ezf && _esf == _eof)", "nle": "(!_ezf && _esf == _eof)",
+    "p": "_epf", "pe": "_epf", "np": "!_epf", "po": "!_epf",
+}
+
+
+def flags_read_by(mnemonic):
+    """The flags (letters of ZCSOP) a jcc/setcc/cmovcc/lahf reads, or ''."""
+    if mnemonic == "lahf":
+        return "SZPC"
+    if mnemonic in ("loope", "loopz", "loopne", "loopnz"):
+        return "Z"
+    for prefix in ("cmov", "set", "j"):
+        if mnemonic.startswith(prefix):
+            return _CC_FLAGS.get(mnemonic[len(prefix):], "")
+    return ""
+
+
+def _overflow_of_result(setter, ops):
+    """OF of add/sub from the saved result and source, exact at the width.
+
+    _fa holds the result and, for add/sub, _fb the source, both masked to the
+    operand's width; the original first operand is recovered from the two.
+    """
+    width = _operand_width(ops[0]) if ops else None
+    utype = {1: "uint8_t", 2: "uint16_t"}.get(width, "uint32_t")
+    top = {1: 7, 2: 15}.get(width, 31)
+    if setter == "add" and len(ops) >= 2:
+        # OF: both inputs had one sign and the result has the other.
+        return (f"(((({utype})((_fa - _fb) ^ _fa) & ({utype})(_fb ^ _fa))"
+                f" >> {top}) & 1)")
+    if setter == "sub" and len(ops) >= 2:
+        # OF: the inputs differed in sign and the result took the source's.
+        return (f"(((({utype})((_fa + _fb) ^ _fb) & ({utype})((_fa + _fb) ^ _fa))"
+                f" >> {top}) & 1)")
+    # neg is left out: its lowering negates as int32_t, which is undefined
+    # for the one input that sets OF, so a compiler may fold this to 0.
+    return None
+
+
+def flag_bit_exprs(setter, ops):
+    """Each flag a state answers, as a C expression (non-zero = set).
+
+    The expressions read what the setter left (snapshots, _cf), so they hold
+    from the setter until the next one; a path's end is such a point.
+    """
+    if setter == EFLAGS_STATE:
+        return {bit: EFLAG_VARS[bit] for bit in ops}
+    if setter in SSE_COMPARES:
+        # ZF, PF, CF = 1,1,1 unordered; 0,0,1 below; 1,0,0 equal; 0,0,0
+        # above; SF and OF cleared (the same table as _lahf_value).
+        un = "(_fca != _fca || _fcb != _fcb)"
+        return {"Z": f"(_fca == _fcb || {un})", "C": f"(_fca < _fcb || {un})",
+                "P": un, "S": "0", "O": "0"}
+    if setter in ("bt", "xadd") or setter.startswith(("fcom", "fucom", "sahf")):
+        # These re-read live registers (bt, xadd) or answer parity with a
+        # constant (x87); a join gets nothing from them rather than a guess.
+        return {}
+    out = {}
+    for bit, jcc in _EFLAG_PROBE:
+        cond = _make_condition(jcc, setter, ops)
+        if cond:
+            out[bit] = cond[0]
+    base = next((k for k, m in ANY_WIDTH_SETTERS.items() if m == setter),
+                setter)
+    if "P" not in out and base in ("and", "or", "xor", "add", "sub", "adc",
+                                   "sbb", "neg"):
+        out["P"] = "RECOMP_PARITY8(_fa)"     # PF: low byte of the result
+    if "O" not in out:
+        if base in ("and", "or", "xor", "test"):
+            out["O"] = "0"
+        else:
+            of = _overflow_of_result(base, ops)
+            less = _make_condition("jl", setter, ops)
+            if (base in ("shl", "sal") and len(ops) >= 2
+                    and getattr(ops[1], "type", None) == "imm" and ops[1].imm == 1):
+                # A one-bit shift left: OF = top bit of the result XOR CF.
+                # Other counts leave OF undefined (and 0 leaves it alone).
+                of = "((_fas < 0) != (_cf != 0))"
+            if of:
+                out["O"] = of
+            elif less and "S" in out:
+                # jl is SF != OF, so OF = SF ^ (less).
+                out["O"] = f"(({less[0]}) != ({out['S']}))"
+    return out
+
 # Additional instructions that modify EFLAGS (tracked but handled as generic)
 _EFLAGS_SETTERS = frozenset({
     "shld", "shrd", "rol", "ror", "rcl", "rcr",  # Shifts/rotates set CF
@@ -511,13 +632,6 @@ def _lahf_value(flag_setter, flag_ops):
     return "(uint8_t)(0x02 | " + " | ".join(bits) + ")"
 
 
-# Spellings of the same condition, to one name (materialised joins).
-_JCC_CANON = {"jz": "je", "jnz": "jne", "jc": "jb", "jnae": "jb", "jnc": "jae",
-              "jnb": "jae", "jna": "jbe", "jnbe": "ja", "jnge": "jl",
-              "jnl": "jge", "jng": "jle", "jnle": "jg", "jpe": "jp",
-              "jpo": "jnp"}
-
-
 def _make_condition(jcc, flag_setter, flag_ops):
     """
     Generate a C condition expression for a jcc based on what set the flags.
@@ -539,14 +653,12 @@ def _make_condition(jcc, flag_setter, flag_ops):
     # Only ZF is answerable from it. dec does not write CF, so a jb after the
     # same join would be reading a flag one predecessor never set; returning
     # None there leaves the existing fallback in place.
-    # A join whose predecessors set the flags with different instructions
-    # (`test al, al` reached by jmp, `inc al` by fall-through): each
-    # predecessor computed this condition into a variable before it left
-    # (translator.py, materialised joins). Only the conditions it was asked
-    # for exist.
-    if flag_setter == "__materialized":
-        var = dict(flag_ops).get(_JCC_CANON.get(jcc, jcc))
-        return (var, desc) if var else None
+    if flag_setter == EFLAGS_STATE:
+        cc = jcc[1:]
+        need = _CC_FLAGS.get(cc)
+        if not need or any(bit not in flag_ops for bit in need):
+            return None
+        return _EFLAG_COND[cc], desc
 
     if flag_setter == "__zf_from_dest" and flag_ops:
         dest = _fmt_operand_read(flag_ops[0])
@@ -555,6 +667,14 @@ def _make_condition(jcc, flag_setter, flag_ops):
         if jcc in ("jne", "jnz"):
             return f"({dest} != 0)", desc
         return None
+
+    # cmp or test edges of different widths meeting at a join. Only SF
+    # depends on the width; everything else is read from the snapshot.
+    for kind, marker in ANY_WIDTH_SETTERS.items():
+        if flag_setter == marker:
+            if jcc in ("js", "jns"):
+                return None
+            flag_setter = kind
 
     # A cmp/test that is not fused with its jcc snapshots its operands into
     # _fa/_fb (zero-extended) and _fas/_fbs (sign-extended) at the point the
@@ -1314,6 +1434,11 @@ class Lifter:
         self.func_start = 0  # Set per-function by translator
         self.func_end = 0
         self.needs_cf = False  # Set per-function by translator (has adc/sbb)
+        # Flag consumers seen while lifting, for the translator's join plan:
+        # (address, mnemonic, setter) of each one no condition answered, and
+        # the flags read from a join's materialized state (EFLAGS_STATE).
+        self.flag_misses = []
+        self.eflags_reads = set()
         self.publishes_ebp = False  # Set per-function: has a real frame
         self.trace_exit_name = None  # Set per-function when traced
         self.force_return_value = None   # Set per-function by --force-return
@@ -2544,6 +2669,8 @@ class Lifter:
         targets = self.jump_table_targets.get(table_va)
         if targets is None:
             targets = self._read_jump_table(table_va)
+        if not targets:
+            return []
         # Truncate at the first entry outside the function rather than
         # demanding that every entry be inside it.
         #
@@ -2560,58 +2687,16 @@ class Lifter:
         # 0x005BA617 has 8 real arms followed by code; the old rule resolved
         # none of them, the indexed jump became an unresolvable indirect call,
         # and sprintf silently produced the wrong string.
-        inside = self._leading_arms(targets)
-        # Two arms is the smallest thing worth calling a switch; one is more
-        # likely a coincidence than a jump table.
-        if len(inside) >= 2:
-            return inside
-        if table_va in self.jump_table_targets:
-            # A census entry is authoritative (see _authoritative_jump_tables);
-            # never rediscover arms it rejected.
-            return []
-        # The displacement is not always where the table starts. MSVC's CRT
-        # memcpy/memmove dispatch their lead and trail bytes with
-        #
-        #     and  eax, 3              ; 1..3, never 0 on this path
-        #     jmp  [eax*4 + LeadUpVec - 4]
-        #
-        #     sub  ecx, 4              ; -4..-1 when fewer than 4 dwords left
-        #     jmp  [ecx*4 + TrailUpVec + 16]
-        #
-        # so slot 0 is the previous instruction's bytes, or the arms all sit
-        # below the base. Both escaped as unresolvable indirect tail jumps,
-        # and an unaligned memcpy returned without copying. The emitted
-        # switch compares the loaded value against its arms rather than
-        # indexing, so only the set of arms matters, not where index 0 is.
-        skipped = self._leading_arms(self._read_jump_table(table_va + 4))
-        if len(skipped) >= 2:
-            return skipped
-        # A table counted down from its last slot (`jmp [ecx*4 + LAST]`) has
-        # that one slot at the displacement itself, already in `inside`.
-        below = inside + self._leading_arms(
-            self._read_jump_table_backward(table_va - 4))
-        if len(below) >= 2:
-            return below
-        return []
-
-    def _leading_arms(self, targets):
-        """Entries up to the first one outside the current function."""
         inside = []
         for target in targets:
             if not (self.func_start <= target < self.func_end):
                 break
             inside.append(target)
-        return inside
-
-    def _read_jump_table_backward(self, last_va, max_entries=256):
-        """Like _read_jump_table, reading downward from last_va."""
-        targets = []
-        for i in range(max_entries):
-            got = self._read_jump_table(last_va - i * 4, max_entries=1)
-            if not got:
-                break
-            targets.append(got[0])
-        return targets
+        # Two arms is the smallest thing worth calling a switch; one is more
+        # likely a coincidence than a jump table.
+        if len(inside) >= 2:
+            return inside
+        return []
 
     def _lift_jmp(self, insn, ops):
         if insn.jump_target:
@@ -2714,7 +2799,7 @@ class Lifter:
         # assigns -- is silently always false. The XCompress bit reader jumps
         # into the middle of its refill exactly this way.
         cond = "_flags"
-        if self.needs_cf:
+        if getattr(self, "cf_fallback", self.needs_cf):
             if jcc in ("jb", "jnae", "jc"):
                 cond = "_cf"
             elif jcc in ("jae", "jnb", "jnc"):
@@ -3305,19 +3390,20 @@ class Lifter:
             if nops >= 2:
                 src = _fmt_operand_read(ops[1])
                 return [_sse_write(ops[0], f"(float)(int32_t){src}") + " /* cvtsi2ss */"]
-        if m in ("cvtss2si", "cvttss2si", "cvtsd2si", "cvttsd2si"):
-            # x86: cvt* rounds by MXCSR (nearest; titles leave it there),
-            # cvtt* truncates; NaN / out of range give 0x80000000. A C cast
-            # truncates both and is undefined out of range (AArch64
-            # saturates). recomp_types.h RECOMP_CVT_SI.
+        # Through SSE_CVT_F2I, not a C cast: out of range a cast is UB and
+        # differs between x86 and ARM hosts, and cvtss2si rounds.
+        if m in ("cvtss2si", "cvttss2si"):
             if nops >= 2:
-                rnd = 0 if m.startswith("cvtt") else 1
-                return [_fmt_operand_write(ops[0], f"RECOMP_CVT_SI({_sse_read(ops[1])}, {rnd})")
-                        + f" /* {m} */"]
+                trunc = 1 if m.startswith("cvtt") else 0
+                return [_fmt_operand_write(ops[0], f"SSE_CVT_F2I({_sse_read(ops[1])}, {trunc})") + f" /* {m} */"]
         if m == "cvtsi2sd":
             if nops >= 2:
                 src = _fmt_operand_read(ops[1])
                 return [_sse_write(ops[0], f"(double)(int32_t){src}") + " /* cvtsi2sd */"]
+        if m in ("cvtsd2si", "cvttsd2si"):
+            if nops >= 2:
+                trunc = 1 if m.startswith("cvtt") else 0
+                return [_fmt_operand_write(ops[0], f"SSE_CVT_F2I({_sse_read(ops[1])}, {trunc})") + f" /* {m} */"]
         if m == "cvtss2sd":
             if nops >= 2:
                 return [_sse_write(ops[0], f"(double){_sse_read(ops[1])}") + " /* cvtss2sd */"]
@@ -3811,7 +3897,27 @@ def _is_rep_compare(insn):
                                    "scasb", "scasw", "scasd"))
 
 
-def lift_basic_block(lifter, bb, flag_state=None):
+def _edge_flag_stmt(setter, ops, bits):
+    """`_ezf = ...; ...` for the flags this path hands to a join, or None."""
+    if not setter or setter == EFLAGS_STATE or not bits:
+        return None
+    exprs = flag_bit_exprs(setter, ops)
+    parts = [f"{EFLAG_VARS[b]} = ({exprs[b]}) ? 1 : 0;"
+             for b in "ZCSOP" if b in bits and b in exprs]
+    if not parts:
+        return None
+    return " ".join(parts) + f" /* flags to the join: {setter} */"
+
+
+def _note_flag_read(lifter, insn, setter, resolved):
+    """Record what a flag consumer read: for the translator's join plan."""
+    if setter == EFLAGS_STATE:
+        lifter.eflags_reads.update(flags_read_by(insn.mnemonic))
+    if not resolved:
+        lifter.flag_misses.append((insn.address, insn.mnemonic, setter))
+
+
+def lift_basic_block(lifter, bb, flag_state=None, edge_bits=None):
     """
     Lift a basic block to C statements.
     Tracks flags to generate proper conditions for jcc/setcc/cmovcc.
@@ -3821,6 +3927,9 @@ def lift_basic_block(lifter, bb, flag_state=None):
         bb: BasicBlock with instructions
         flag_state: tuple of (flag_setter_mnemonic, flag_operands) from
                     a preceding block, or None
+        edge_bits: flags (letters of ZCSOP) this block hands to a join that
+                   materializes them: written from the block's own flag
+                   state just before its closing branch (or at its end).
 
     Returns:
         (stmts, flag_state) where stmts is a list of C statement strings
@@ -3829,6 +3938,22 @@ def lift_basic_block(lifter, bb, flag_state=None):
     stmts = []
     insns = bb.instructions
     i = 0
+    edge_pending = bool(edge_bits)
+
+    def closes_block(k):
+        insn = insns[k]
+        return k == len(insns) - 1 and (
+            insn.is_cond_jump or insn.mnemonic == "jmp"
+            or insn.mnemonic in LOOP_JUMPS
+            or insn.mnemonic in ("jecxz", "jcxz"))
+
+    def emit_edge():
+        nonlocal edge_pending
+        if edge_pending:
+            edge_pending = False
+            stmt = _edge_flag_stmt(last_flag_setter, last_flag_ops, edge_bits)
+            if stmt:
+                stmts.append(stmt)
 
     # Track the last instruction that set flags
     if flag_state:
@@ -3845,6 +3970,7 @@ def lift_basic_block(lifter, bb, flag_state=None):
         if match:
             stmt, consumed = match
             flag_insn = insns[i]
+            # A closing jcc read the compare it is fused with, never the join.
             # The fused form tests the operands inline, but the flags stay live
             # for any later jcc, and that one reads the snapshot. Emit the
             # snapshot here too or those temps are stale - which silently sends
@@ -3856,9 +3982,14 @@ def lift_basic_block(lifter, bb, flag_state=None):
             if flag_insn.mnemonic in ("cmp", "test") and len(flag_insn.operands) >= 2:
                 stmts.extend(lifter._snapshot_flags(
                     flag_insn, last_flag_ops, last_flag_setter))
+            if i + consumed == len(insns):
+                emit_edge()
             stmts.append(stmt)
             i += consumed
             continue
+
+        if closes_block(i):
+            emit_edge()
 
         # Handle jecxz/jcxz specially (not flag-based)
         if curr.mnemonic in ("jecxz", "jcxz"):
@@ -3878,6 +4009,8 @@ def lift_basic_block(lifter, bb, flag_state=None):
                     last_flag_setter, last_flag_ops)
                 if probe:
                     zf_expr = probe[0]
+            if curr.mnemonic != "loop":
+                _note_flag_read(lifter, curr, last_flag_setter, zf_expr)
             stmts.extend(lifter._lift_loop(curr, zf_expr))
             i += 1
             continue
@@ -3889,6 +4022,7 @@ def lift_basic_block(lifter, bb, flag_state=None):
         # has an expression; AF is left 0 (nothing tests it after a compare).
         if curr.mnemonic == "lahf" and last_flag_setter:
             ah = _lahf_value(last_flag_setter, last_flag_ops)
+            _note_flag_read(lifter, curr, last_flag_setter, ah)
             if ah:
                 stmts.append(f"SET_HI8(eax, {ah}); /* lahf */")
                 i += 1
@@ -3898,6 +4032,7 @@ def lift_basic_block(lifter, bb, flag_state=None):
         if curr.is_cond_jump and last_flag_setter:
             result = _make_condition(
                 curr.mnemonic, last_flag_setter, last_flag_ops)
+            _note_flag_read(lifter, curr, last_flag_setter, result)
             if result:
                 cond_expr, desc = result
                 target = curr.jump_target
@@ -3913,6 +4048,7 @@ def lift_basic_block(lifter, bb, flag_state=None):
                 and last_flag_setter and len(curr.operands) >= 1):
             cond = _make_setcc_value(
                 curr.mnemonic, last_flag_setter, last_flag_ops)
+            _note_flag_read(lifter, curr, last_flag_setter, cond)
             if cond:
                 stmts.append(
                     _fmt_operand_write(curr.operands[0],
@@ -3927,6 +4063,7 @@ def lift_basic_block(lifter, bb, flag_state=None):
                 and last_flag_setter and len(curr.operands) >= 2):
             cond = _make_cmovcc_cond(
                 curr.mnemonic, last_flag_setter, last_flag_ops)
+            _note_flag_read(lifter, curr, last_flag_setter, cond)
             if cond:
                 src = _fmt_operand_read(curr.operands[1])
                 stmts.append(
@@ -3935,6 +4072,12 @@ def lift_basic_block(lifter, bb, flag_state=None):
                     + f" /* {curr.mnemonic} */")
                 i += 1
                 continue
+
+        # A consumer nothing above answered lifts to the `_flags` fallback.
+        if (not last_flag_setter and curr.mnemonic not in ("jecxz", "jcxz")
+                and flags_read_by(curr.mnemonic)
+                and (curr.is_cond_jump or curr.mnemonic.startswith(("set", "cmov")))):
+            _note_flag_read(lifter, curr, None, False)
 
         # NEG sets CF when its operand is nonzero. Preserve that value when
         # a later SBB/ADC consumes it, skipping over EFLAGS-preserving
@@ -3965,6 +4108,8 @@ def lift_basic_block(lifter, bb, flag_state=None):
             # arm. Load the incoming ZF first, when a tracked setter has one.
             if _is_rep_compare(curr) and last_flag_setter:
                 zf = _make_condition("je", last_flag_setter, last_flag_ops)
+                if last_flag_setter == EFLAGS_STATE:
+                    lifter.eflags_reads.add("Z")
                 if zf:
                     stmts.append(f"_flags = ({zf[0]}) ? 1 : 0;"
                                  " /* ZF in: a zero count keeps it */")
@@ -4025,5 +4170,6 @@ def lift_basic_block(lifter, bb, flag_state=None):
 
         i += 1
 
+    emit_edge()
     out_flag_state = (last_flag_setter, last_flag_ops) if last_flag_setter else None
     return stmts, out_flag_state

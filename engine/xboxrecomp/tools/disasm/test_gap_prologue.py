@@ -119,6 +119,17 @@ class GapPrologueTest(unittest.TestCase):
         det = _detector(insns, funcs, prologues={0x00476EB0})
         self.assertFalse(det._pass_gap_prologues([]))
 
+    def test_a_conditional_branch_target_is_a_label_not_a_start(self):
+        # NFSU1 sub_000C3EA0: "je 0xC3F1C" twice, and 0xC3F1C ("push edi")
+        # follows a "ret 0x10" in the gap that handler sits in.
+        insns = [_Insn(0x000C3EB2, 6, jcc_to=0x000C3F1C),
+                 _Insn(0x000C3F19, 3, is_ret=True)]
+        funcs = [_Func(0x000C3D60, 0x000C3EA0), _Func(0x000C3FA0, 0x000C4264)]
+        det = _detector(insns, funcs, prologues={0x000C3F1C})
+        self.assertFalse(det._pass_gap_prologues([]))
+        self.assertEqual(det.added, [])
+
+
 class SehPrologueShapeTest(unittest.TestCase):
     """A function whose frame __SEH_prolog builds has no prologue to find.
 
@@ -169,24 +180,4 @@ class SehPrologueShapeTest(unittest.TestCase):
     def test_a_single_immediate_push_is_not(self):
         code = bytes.fromhex("6a18") + bytes.fromhex("c3") + bytes([0x90]) * 8
         self.assertFalse(self._probe(code))
-
-class GapPrologueTailTest(unittest.TestCase):
-    """NFS Carbon's sub_001A7E00: ret mid-body at 0x1A7E55, then a tail at
-    0x1A7E56 (`push esi`) reached by its `jne`. Both follow a ret in a gap,
-    in the same pass; the tail must not become a function (it cut the body,
-    and a `je` to its `pop edi; ret` went to a stub)."""
-
-    def test_jcc_target_of_a_candidate_above_is_a_tail(self):
-        insns = [_Insn(0x001A7DFF, 1, is_ret=True),
-                 _Insn(0x001A7E43, 2, jcc_to=0x001A7E56),
-                 _Insn(0x001A7E55, 1, is_ret=True)]
-        det = _detector(insns, [], [0x001A7E00, 0x001A7E56])
-        self.assertTrue(det._pass_gap_prologues([]))
-        self.assertEqual([a for a, _ in det.added], [0x001A7E00])
-
-    def test_jcc_from_a_known_body_is_a_tail(self):
-        insns = [_Insn(0x00400010, 2, jcc_to=0x00400031),
-                 _Insn(0x00400030, 1, is_ret=True)]
-        det = _detector(insns, [_Func(0x00400000, 0x00400020)], [0x00400031])
-        self.assertFalse(det._pass_gap_prologues([]))
 
