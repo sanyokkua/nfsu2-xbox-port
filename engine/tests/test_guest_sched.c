@@ -278,6 +278,17 @@ static void test_deferred_start(void)
 
 /* ---- thread objects: what ObReferenceObjectByHandle hands out ---- */
 
+static uint32_t s_next_obj = 0x00071000u;
+static int s_made;
+
+static uint32_t make_obj(void)
+{
+    s_made++;
+    return s_next_obj += 0x200;
+}
+
+static uint32_t make_none(void) { return 0; }
+
 static DWORD WINAPI object_worker(LPVOID p)
 {
     (void)p;
@@ -291,15 +302,19 @@ static void test_thread_objects(void)
 {
     HANDLE t = CreateThread(NULL, 0, object_worker, NULL, CREATE_SUSPENDED, NULL);
     DWORD tid = GetThreadId(t);
+    uint32_t obj;
     HANDLE h;
+    int i;
 
     s_go = 0;
     CHECK(xbox_thread_object_of_tid(tid) == 0);
     xbox_guest_thread_register(0x00053000u, t);
-    xbox_thread_object_set(tid, 0x00071000u);
-    CHECK(xbox_thread_object_of_tid(tid) == 0x00071000u);
+    obj = xbox_thread_object_get(tid, make_obj);
+    CHECK(obj != 0 && s_made == 1);
+    CHECK(xbox_thread_object_get(tid, make_obj) == obj && s_made == 1);   /* made once */
+    CHECK(xbox_thread_object_of_tid(tid) == obj);
     /* The priority calls are given the object and must still reach the thread. */
-    h = xbox_guest_thread_open(0x00071000u);
+    h = xbox_guest_thread_open(obj);
     CHECK(h != NULL && GetThreadId(h) == tid);
     if (h)
         CloseHandle(h);
@@ -311,14 +326,25 @@ static void test_thread_objects(void)
     ResumeThread(t);
     s_go = 1;
     WaitForSingleObject(t, INFINITE);
+    xbox_thread_object_ended(tid);
     /* GetExitCodeThread asks after the thread is gone: the object outlives it. */
-    CHECK(xbox_thread_object_of_tid(tid) == 0x00071000u);
-    CHECK(xbox_guest_thread_open(0x00071000u) == NULL);
+    CHECK(xbox_thread_object_of_tid(tid) == obj);
+    CHECK(xbox_guest_thread_open(obj) == NULL);
     CloseHandle(t);
 
-    xbox_thread_object_set(tid, 0x00072000u);     /* set again: replaced, not added */
-    CHECK(xbox_thread_object_of_tid(tid) == 0x00072000u);
-    CHECK(xbox_thread_object_of_tid(0) == 0);
+    CHECK(xbox_thread_object_get(0, make_obj) == 0);
+    CHECK(xbox_thread_object_get(0x7FFF0000u, make_none) == 0);     /* nothing made: nothing kept */
+    CHECK(xbox_thread_object_of_tid(0x7FFF0000u) == 0);
+
+    /* Full of live threads: a new one gets no object, and no live one is evicted. */
+    for (i = 0; i < 300; i++)
+        xbox_thread_object_get(0x10000000u + (DWORD)i, make_obj);
+    CHECK(xbox_thread_object_of_tid(0x10000000u) != 0);
+    CHECK(xbox_thread_object_of_tid(0x10000000u + 299) == 0);
+    /* An ended one makes room. */
+    xbox_thread_object_ended(0x10000005u);
+    CHECK(xbox_thread_object_get(0x20000000u, make_obj) != 0);
+    CHECK(xbox_thread_object_of_tid(0x10000006u) != 0);
 }
 
 int main(void)

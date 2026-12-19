@@ -484,30 +484,58 @@ void xbox_guest_thread_forget(void)
  * and the exit status at +0x120. So ObReferenceObjectByHandle hands out a
  * separate object, made by the bridge; this table only remembers which thread
  * it belongs to. An entry outlives its thread, which is when the exit code is
- * asked for. Thread ids come from a counter and are not reused.
+ * asked for; when the table is full an ended thread's entry is reused (its
+ * guest block is left as it is), never a live one's. Thread ids come from a
+ * counter and are not reused.
  * ========================================================================== */
 
 #define TO_SLOTS 256
-static struct { DWORD tid; uint32_t obj; } s_to[TO_SLOTS];
-static unsigned s_to_next;                 /* round robin once the table is full */
+static struct { DWORD tid; uint32_t obj; int ended; } s_to[TO_SLOTS];
 
-void xbox_thread_object_set(DWORD tid, uint32_t obj)
+uint32_t xbox_thread_object_get(DWORD tid, uint32_t (*make)(void))
 {
-    int i, slot = -1;
+    uint32_t obj = 0;
+    int i, slot = -1, ended = -1;
 
     if (!tid)
-        return;
+        return 0;
     AcquireSRWLockExclusive(&s_gt_lock);
-    for (i = 0; i < TO_SLOTS && slot < 0; i++)
-        if (s_to[i].tid == tid)
+    for (i = 0; i < TO_SLOTS; i++) {
+        if (s_to[i].tid == tid) {
+            obj = s_to[i].obj;
+            break;
+        }
+        if (!s_to[i].tid && slot < 0)
             slot = i;
-    for (i = 0; i < TO_SLOTS && slot < 0; i++)
-        if (!s_to[i].tid)
-            slot = i;
-    if (slot < 0)
-        slot = (int)(s_to_next++ % TO_SLOTS);
-    s_to[slot].tid = tid;
-    s_to[slot].obj = obj;
+        if (s_to[i].tid && s_to[i].ended && ended < 0)
+            ended = i;
+    }
+    if (!obj) {
+        if (slot < 0)
+            slot = ended;                    /* a live thread's object is never taken away */
+        if (slot >= 0 && (obj = make()) != 0) {
+            s_to[slot].tid = tid;
+            s_to[slot].obj = obj;
+            s_to[slot].ended = 0;
+        }
+    }
+    ReleaseSRWLockExclusive(&s_gt_lock);
+    if (!obj && slot < 0) {
+        static int said;
+        if (!said++)
+            fprintf(stderr, "  [KERNEL] thread object table full (%d live threads)\n", TO_SLOTS);
+    }
+    return obj;
+}
+
+void xbox_thread_object_ended(DWORD tid)
+{
+    int i;
+
+    AcquireSRWLockExclusive(&s_gt_lock);
+    for (i = 0; i < TO_SLOTS; i++)
+        if (tid && s_to[i].tid == tid)
+            s_to[i].ended = 1;
     ReleaseSRWLockExclusive(&s_gt_lock);
 }
 
