@@ -41,7 +41,7 @@ with the installer's **Rebuild**; saves and settings stay.
   overlay; a render target the title overwrites with a texture is dropped; the title's scan-out gamma ramp is applied at
   present (NFSU2 loads an identity ramp, so the picture is unchanged).
 - Sound: the sample-counter gap fix and loop end; output and DSP-stage limiters linear to 80 %; stereo downmix as the
-  Xbox's (no LFE, no dry I3DL2 send; NFSU2's LFE carries only a moment at boot, 50 dB under the mix, and its I3DL2 send nothing); `RECOMP_APU_BIN_STATS=1` prints each busy mix bin's level and
+  Xbox's (no LFE, no dry I3DL2 send; NFSU2's LFE carries only a moment at boot, over 40 dB under the mix, and its I3DL2 send nothing); `RECOMP_APU_BIN_STATS=1` prints each busy mix bin's level and
   each voice's routes.
 - Tools: `immscan` lists script-registered C functions and overlapping pushes; `publish_check` is NUL-safe and
   case-blind; the installer kills a stuck child; the overlay test covers Back while a direction is held (fixed here).
