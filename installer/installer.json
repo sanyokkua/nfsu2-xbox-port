@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "title": "NFS Underground 2", "prefix": "NFSU2", "platform": "Xbox",
-  "version": "0.2.0", "bundle_id": "io.github.sanyokkua.nfsu2.installer",
+  "version": "0.2.1", "bundle_id": "io.github.sanyokkua.nfsu2.installer",
   "accepts": { "extensions": ["iso", "xiso", "bin", "cue"], "folders": true },
   "probe": "kit/bin/probe", "install": "kit/bin/install_steps.sh",
   "steps": [

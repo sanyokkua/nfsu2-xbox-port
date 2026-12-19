@@ -12,7 +12,7 @@ game's facts with their addresses). Method, platform and engine notes: the porti
 The engine, overlay, installer and tools are those of the sibling NFS Underground port
 (https://github.com/sanyokkua/nfsu-xbox-port, `e5b7d5d`); a fix there is usually a fix here, and the other way round.
 
-## Status (0.2.0, 2026-12-16)
+## Status (0.2.1, 2026-12-19)
 
 | Area | Status |
 |---|---|
@@ -24,6 +24,7 @@ The engine, overlay, installer and tools are those of the sibling NFS Undergroun
 | In-game Options > Video | Resolution Scale, Picture, Car Reflections rows, in step with the settings menu |
 | Installer (kit) | built in this repo; Swift tests 113/113, Python tests 116/116; headless install, Stop, Rebuild, Remove and the 0.1.5 update checked from the DMG |
 | Own code | the game layer (`engine/src/nfsu2_*`) written clean-room from fact sheets; engine, renderer, host and kernel are NFSU1's own |
+| FlatOut backport (0.2.1) | lifter, kernel, renderer, sound and overlay fixes from `flatout-xbox-port`; races identical to 0.2.0 (proof race, owner replay); `docs/PORTING.md` section 35 |
 | Effects | Off / Bloom; Bloom + AO removed 2026-12-17 (it shaded road in bands, `docs/PORTING.md` section 33) |
 | Not done | performance on one M1 Pro (with 60 fps: 3x steady, 4x dips in tyre smoke); remaining unlicensed upstream (below) |
 

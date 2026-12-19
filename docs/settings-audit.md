@@ -196,3 +196,24 @@ the title's own wide view, reflections and motion blur on, 1280x960 window. The 
 - The race functions of most pad buttons against an NFSU2 controller screen (none found in the pause options).
 - Display mode, Show FPS and its corner/size, Master Volume, Reset all: shared code proven in NFSU1, not re-run here.
 - Costs on Macs other than the M1 Pro; 60 fps above 1x; 5x and 7x.
+
+## 10. Re-check after the FlatOut backport (0.2.1, 2026-12-19)
+
+What the backport (`docs/PORTING.md` section 35) can change, row by row; the rows not named here use no changed code path.
+
+- **The race under every row:** the proof race at 4:3 / 30 fps and the owner's recorded drive at Screen / Hor+ / 60 fps
+  give step logs identical to master's, so the rows proven "identical" above stay proven.
+- **Gamma Original:** the new scan-out gamma ramp applies the title's DAC palette; NFSU2 loads an identity ramp, so
+  Original is still the Xbox picture (the Modern and Warm paths are unchanged).
+- **Master Volume:** the output limiter is linear to 80 % of full scale (was a soft curve over all levels). At 100 % the
+  proof race's level is within 0.4 dB of master, peaks -6.8 / -5.3 dBFS, nothing above 0.8. Lower volumes are a plain
+  gain before it, as before.
+- **The menu itself:** three zones, LB/RB, Back one zone up, the pointer hidden over the game; the kit core's rows
+  (Display mode, Show FPS, Reset all, Exit Game) are reached the same way. Overlay tests 1,349 + 955 + 498 + 6 checks
+  pass; the NFSU2 table test passes.
+- **Renderer rows (Resolution Scale, Picture, AA, anisotropic, square pixels, Effects, Motion Blur, Car Reflections):**
+  race pictures at fixed race steps, master against 0.2.1, 1x 4:3: identical at all nine steps (the final build, a run alone on the Mac; master against itself also identical). Two
+runs made while another game or a build ran beside them differed in a few car-reflection pixels and one light glow
+(at most 0.37 % of pixels by more than 12), with or without the render-target fix: drawing that follows host load, not a
+change from the backport (the step logs of those runs were identical too).
+  The renderer fixes change nothing in this game's race picture.

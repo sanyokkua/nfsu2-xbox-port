@@ -9,7 +9,7 @@
 [Known issues](#known-issues-and-limits) · [How it works](#how-it-works) · [Build from source](#build-from-source) ·
 [Changelog](CHANGELOG.md)
 
-**Version 0.2.0** (2026-12-16). Experimental, worked on when time allows; **not actively supported**.
+**Version 0.2.1** (2026-12-19). Experimental, worked on when time allows; **not actively supported**.
 
 ## Contents
 
@@ -57,7 +57,7 @@ On top of the original it adds what makes it play well on a Mac:
 - **Controllers and keyboard**: any controller macOS knows; the keyboard, with keys you can change.
 - **An installer app** that reads your disc image, builds the game and can rebuild or remove it later, keeping your saves.
 
-Status of 0.2.0, on an M1 Pro with macOS 27 (checked with scripted input and three play tests with a pad; the evidence is in
+Status of 0.2.1, on an M1 Pro with macOS 27 (checked with scripted input and three play tests with a pad; the evidence is in
 [docs/PORTING.md](docs/PORTING.md)):
 
 | Area | Status |
@@ -98,7 +98,7 @@ Taken on an M1 Pro from test runs (a window, Resolution Scale 4x unless the shot
 
 ## Install
 
-1. **Download** `NFS-Underground-2-0.2.0.dmg` from [Releases](https://github.com/sanyokkua/nfsu2-xbox-port/releases/latest),
+1. **Download** `NFS-Underground-2-0.2.1.dmg` from [Releases](https://github.com/sanyokkua/nfsu2-xbox-port/releases/latest),
    open it. **NFS Underground 2 Installer** runs right from the disk image: copying it to Applications is not
    needed. It is not a launcher: once the game is installed you can delete it; open it from the DMG again to update or
    remove the game.
@@ -129,7 +129,7 @@ The app's icon is made from the game's own title image on your disc.
 
 ### Update from 0.1.x
 
-Open the new installer. It finds the earlier install and offers **Rebuild with 0.2.0**; it does not ask for the disc again.
+Open the new installer. It finds the earlier install and offers **Rebuild with 0.2.1**; it does not ask for the disc again.
 
 - **Saves:** 0.1.x kept the game's saves in `game/UDATA` (and `game/TDATA`). The game now keeps them in
   `saves/xboxrecomp/UDATA` and `TDATA`. Rebuild **copies** them there: the old files stay where they were, and a save that is
@@ -179,10 +179,15 @@ Keys can be changed in the settings menu (Controls: choose a control, press Acce
 | | Controller | Keyboard and mouse |
 |---|---|---|
 | Open and close | **Back + Start** together (Share + Options on a PS4 pad) | **F1** (on a MacBook **fn+F1**) or **Cmd+,** |
+| Choose a section | D-pad up/down on the sections, **A** to go in | arrows up/down, Enter, or the mouse |
 | Choose a setting | D-pad or left stick up/down | arrows up/down, or the mouse |
 | Change it | D-pad or left stick left/right, **A** | arrows left/right, Enter, or click the arrows |
-| Change section | **LB / RB** | Q / E, Tab |
-| Close | **B** | Esc |
+| Back to the sections | **B**, or **LB** | Esc, or Q |
+| Exit Game / Close Menu buttons | **RB** | E, Tab |
+| Close | **B** on the sections | Esc on the sections |
+
+The menu has three parts (sections, a section's settings, the Exit Game / Close Menu buttons); a frame shows which one
+you are in. The mouse pointer is hidden over the game and shows while the menu is open.
 
 - **In a race the game pauses** behind the menu, on its own pause menu; choose Resume Race (or press Start) to drive on, as
   on the Xbox. During the race intro, in the game's own pause menu and outside a race the game is left as it is.
@@ -325,6 +330,11 @@ To back up your progress, copy `saves/`. To remove the game, use **Remove** in t
   and Always, Gamma Warm and Resolution Scale 5x and 7x were not benched; 60 fps above 1x was checked only in play. The race functions shown for most
   pad buttons (e-brake, nitrous, shifts, look back, camera, reset) follow NFS Underground; no NFSU2 controller screen was
   found to check them against.
+- **Xbox Live:** the port is offline (the console reports no network link). Xbox Live, Yes, Create New Account, OK closes
+  the game, where the Xbox would leave it for the dashboard: the game shuts itself down before it asks, so it cannot go
+  back to its menus.
+- **Sound after the 0.2.1 changes** (Hermite resampler, volume ramps, limiter) was measured (levels, clipping) but not yet
+  heard in a play test.
 - **Only the USA Xbox disc.**
 - **Licences:** see [License](#license). Parts of the runtime from nfsu1-sw and nfsu2-ios have no license upstream.
 
