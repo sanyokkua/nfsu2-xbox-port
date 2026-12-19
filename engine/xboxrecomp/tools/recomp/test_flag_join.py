@@ -193,3 +193,20 @@ def test_unknown_path_keeps_the_fallback_and_warns():
                                bytes.fromhex('7400c3'), warnings)
     assert '_flags /* je' in code, code
     assert warnings and 'sub_join' in warnings[0] and '0x' in warnings[0], warnings
+
+def translate_test_width_join(consumer):
+    # test ecx,ecx; jz narrow; test eax,eax; jmp join; nop; narrow: test bl,bl; join: consumer.
+    # FlatOut's career race loop at 0x56D0F is this shape (flatout-xbox-port 79c949e): its je lifted
+    # to the never-assigned _flags there. This repo's any-width join (4836d56) already answers it.
+    image = bytes.fromhex('85c9740585c0eb039084db') + consumer
+    config._install([config.Section('.text', BASE, len(image), 0, len(image), True)],
+                    entry_point=BASE, kernel_thunk_addr=BASE, origin='flag-join-test-width')
+    db = {BASE: {'start': hex(BASE), 'end': BASE + len(image), '_addr': BASE, 'size': len(image)}}
+    return FunctionTranslator(image, db).translate_function(BASE, db[BASE])
+
+def test_test_join_of_different_widths_answers_zero_and_signed_conditions():
+    # (test r,r is lifted as a compare with 0, so the snapshot reads as CMP_*.)
+    code = translate_test_width_join(bytes.fromhex('0f94c0c3'))          # sete al
+    assert 'CMP_EQ(_fa, _fb)' in code and '_flags /* sete */' not in code, code
+    code = translate_test_width_join(bytes.fromhex('0f9cc0c3'))          # setl al
+    assert '(_fas, _fbs)' in code and '_flags /* setl */' not in code, code
