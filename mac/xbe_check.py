@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3 -IB
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 sanyokkua and contributors
 """Check that a default.xbe is the NFS Underground 2 NTSC-U build this port is made for.
