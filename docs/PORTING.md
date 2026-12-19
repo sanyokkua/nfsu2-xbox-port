@@ -196,7 +196,7 @@ Modelled on SpeedBreaker's (`runtime/ui/settings_menu.cpp`, Dear ImGui over Vulk
   frame; `post_frame` calls `post_settings` every flip, which at first only the shader build did, so Gamma and Effects
   needed a restart until the user noticed), motion blur (`nv2a_mtl_blur_off`), volume (`xa2_set_master_volume`), fps counter. Frame Rate and Keyboard as
   Controller stay "restart".
-- **Tests:** `NFSU2_OVERLAY_SCRIPT="25:open,26:next,27:down,28:right,29:shot,30:close"` runs menu steps; `NFSU2_OVERLAY_SHOT`
+- **Tests:** `NFSU2_OVERLAY_SCRIPT="25:open,26:down,27:accept,28:right,29:shot,30:close"` runs menu steps (since 0.2.1 the menu opens on the sections: `accept` goes into one, `next` jumps to Close Menu); `NFSU2_OVERLAY_SHOT`
   makes the drawable readable and writes `shot<n>.bmp`. `tools/smoke.sh` opens and closes the menu. Checked from shots: every
   page, a live change saved to `settings.ini`, the "restart" mark, the Quit prompt.
 
@@ -1147,6 +1147,93 @@ full screen, Picture Screen, Hor+, Bloom, Detail 8x, the 60 fps tweak, switching
 Frame rate on the M1 Pro: **3x a steady 60**; 4x 60 except in thick tyre smoke, where it fell to about 30 for a moment
 (counter 39 to 45 with the slowest frame 26 to 31 ms); 5x and 7x fell below 60 more often. The Resolution Scale help, the
 README and the settings audit carry these figures, marked as play-test figures, not bench ones.
+
+## 35. Backport from the FlatOut port (2026-12-19, 0.2.1)
+
+Shared fixes from `flatout-xbox-port` (branch `stage1/engine`, imported NFSU 0.2.0's engine at `b689626`), one commit
+each on `backport/flatout-fixes`, every commit message naming its FlatOut hash. NFSU2 keeps its `NFSU2_*` names (the
+FlatOut env-name refactor `58b63aa` is not taken) and its own flag-join code from 0.2.0 (section 32): FlatOut's `b2aa91e`
+is a port of it; its `fcmov` part was taken. Its marker for joins of different widths (`__cmp_any_width`) answers every
+condition; a new test (`test_test_join_of_different_widths_answers_zero_and_signed_conditions`) passes before and after.
+
+**Lifter** (`2e391a0` cpuid, `807f09c` fcmovcc, `fd0268b` x87 unordered compares, `e4c5114` lahf after fcomi, `79c949e`
+comiss NaN, `fbf52d5` lock xadd flags, `f801b16` jump table slot 0, `d6d8288` push ecx prologue, `46c9dfb` lone int3,
+`378d402` mov edi,edi before a switch table, `4a4b84a` ZF join, `29a746b`/`b890930` fprem, fprem1, fxtract, fscale,
+`ad9566d` KPCR Irql/DpcRoutineActive per thread, `1a68e60` two never-taken joins). Each FlatOut test failed on master's
+lifter and passes now (37 new lifter tests; 620 lifter and tool tests pass, the 11 failures of a stale compiled harness are the same
+before and after, and in FlatOut).
+- Relift: 19,839 functions (19,941), 229 flag-join warnings (231), stub check 5 stubs, 0 real code. Against master's
+  dispatch table 104 starts are gone and 2 added (the Xbox Live seeds below); of the starts gone, about 100 were `ret; mov edi, edi` padding before a switch table, whose table bytes had been decoded as a function;
+  the rest sat inside functions. A search of the XBE for each gone address found four data hits: a jump table's base
+  (`0x511C0`), a pushed data address (`0x33F7A8`), a byte table (`0x251A45`) and the CRT's sinh descriptor, which names
+  `0x2D85C4` (after a lone unaligned `int3`). That one is a seed now (found by the Codex review).
+- Two indirect-call targets on the Xbox Live paths failed to resolve on master as well (`0x271472`, `0x30684A`, both right
+  after a `ret`): seeds.
+
+**Kernel and runtime** (`98e0bde`/`2572e2b` thread objects, `58d5f22` setjmp buffers of returned frames, `3d243a0`
+MEM_COMMIT on 16 KB pages, `0b19dc7` PhyGetLinkState no link, `1c2025f` heap physical tag, `7ac0910` file buffers in
+extended memory, `e745c02` IRQL holders named on a GPU stall).
+
+**Dashboard launches** (`dbf9017`, `663da0b`): FlatOut refuses a request for a dashboard page (an Xbox Live account,
+network set-up) and returns to the title. Tried in NFSU2 (route: Xbox Live, Yes, Create New Account, OK): the game asks
+for page 7 twice (`dashupdate.xbe`, then `xonlinedash.xbe`), is refused, shows its Sign in list again and then makes wild
+indirect calls (`0xFFFFFF00`, `0x5F535452`, `0x4D494E41`); one run of the same route crashed in the game thread about 50 s
+later. Before it asks, the game stops its worker threads and frees its buffers (`PsTerminateSystemThread`, heap and
+contiguous frees in the log), as for a reboot. So NFSU2 sets `RECOMP_DASHBOARD_LAUNCH=exit` (new, shared kernel; the
+default stays the refusal): the app exits there, as on master and as the Xbox leaves the game for the dashboard.
+The other Xbox Live screens open and close without a crash: offline (this branch: the Sign in list, Cancel on the
+dashboard prompt, then a Quick Race) and, on master with its network link, Loading Gamertags and back to the menu. The refused page is now also marked as holding no launch data (type
+`0xFFFFFFFF`, NFSU2's XGetLaunchInfo at `0x21B6E3` takes that as none; a zeroed page read as a title launch).
+
+**Renderer** (`d97e907`/`99fb573` PVIDEO overlay, `aa610ad` viewport constants 58/59, `96a62fa` colour clear in the
+surface's format, `f6e23ea` a render target the title overwrites, `472e368` the scan-out gamma ramp, `828490f`
+`RECOMP_SHOT_PRESENTED`, `dc4c9fb`/`a7cc869` the draw probe). The gamma ramp needs the game's DAC palette loader: a hook
+on `sub_002F0D10` (D3D, writes PRMDIO `0x6813C8/C9`) hands the 768-byte ramp to `video_gamma_set`. NFSU2 loads an
+identity ramp (logged `r 0/128/255 g 0/128/255 b 0/128/255` in every run), so nothing changes: Gamma Original stays the
+Xbox picture. Race pictures at race steps 300 to 4000 (`NFSU2_SHOTS`), master against this branch: identical at all nine steps (the final build, a run alone on the Mac; two master runs differ by a mean of 0.001 at one
+step). These are the render surface before the picture effects; gamma, FXAA and the post effects were not compared. Two
+runs made while another game or a build ran beside them differed in a few car-reflection pixels and one light glow
+(at most 0.37 % of pixels by more than 12), with or without the render-target fix: drawing that follows host load, not a
+change from the backport (the step logs of those runs were identical too).
+
+**Sound** (`fbb6078` loop end, `cab8905` clock gap, `3bccfce` output limiter linear to 80 %, `f110262`/`4f9f42a`
+volume ramp per 32-sample frame and Hermite resampler with the guest's CBO timing unchanged, `9b02b21` DSP-stage limiter
+and downmix, `4b269ed` APU trace count). `RECOMP_APU_BIN_STATS=1` first (menus, the proof race, Career and Xbox Live
+menus): the mix is in bins 0/1 (front), 2 (centre, v0F5's first channel) and 4/5 (rear); the LFE (bin 3, v0F5's second
+channel) is silent but for -68 to -86 dBFS for one 5-second window at boot (now dropped, far below the mix); bins 6 to 10 carry nothing. So FlatOut's downmix (LFE
+off, the dry I3DL2 send off, the 3D bins at 0.565) loses no sound here and was taken; the centre stays at -3 dB on both
+sides. `RECOMP_AUDIO_DUMP`, 150 s of the proof race from 30 s, master against this branch:
+
+| | RMS L / R (dBFS) | peak L / R (dBFS) | samples > 0.8 | L/R correlation |
+|---|---|---|---|---|
+| master | -24.4 / -24.0 | -9.4 / -8.5 | 0 | 0.683 |
+| 0.2.1 | -24.2 / -23.7 | -6.8 / -5.3 | 0 | 0.687 |
+
+Level in 10 s windows within 0.4 dB after the first window (the load before the race). The higher peaks are the old
+tanh limiter gone: it pressed every level, now only what passes 80 %. Not yet heard in a play test.
+
+**Overlay** (`53b2c39`, `7d46111` and the kit template sync `2e09583`): three zones, LB/RB, Back one zone up, the pointer
+hidden over the game. The Codex review found that Back (or LB/RB) with a direction held let the direction repeat into
+the rows again; a zone change now latches it (test in `overlay_core_test.cpp`, failed before; also in FlatOut). The
+NFSU2 table test now opens in the rows zone.
+
+**Tools** (`370cdae`, `f1dfb44` immscan; `f6eb5b9` installer footer; publish_check from the kit template).
+
+**Same races.** Step logs against master's, every race step (from race step 0) and every field after the step number
+up to `|` but `in=` (the host frame time; the main-loop count and flow flag before the race step are left out, as the
+race can start a few loop passes earlier or later):
+- the proof race (30 fps, 4:3, `NFSU2_SEED`, throttle from race step 200): 4,627 race steps identical, with every fix
+  (`bl3`, `bl4`); master twice identical with itself;
+- the owner's recorded drive (`NFSU2_PAD_REPLAY`, 60 fps tweak, Screen, Hor+): 16,786 race steps identical (`rl1`, `rl3`,
+  `rl4`).
+No lifter fix changed a race. The recorded drive's own `steps.log` from 2026-12-17 is not reproduced by master either (it
+was recorded on an earlier build, before section 32's join fix): master's replay is the reference.
+
+**Not taken:** FlatOut's game code (`games/*`), the step lock, wide view and LOD commits written for FlatOut, the
+multi-game installer schema, and FlatOut's per-game stub check classes (NFSU2's stub check already reports 0 real-code
+stubs). Known open points from the Codex review, in shared code, not changed here: a seek written while the APU thread
+clears its seek flag can be lost; the Hermite window holds two source samples, so a one-shot's last two samples are not
+played; the gamma ramp's generation counter is read without the lock (a one-frame delay at worst).
 
 ## Performance
 

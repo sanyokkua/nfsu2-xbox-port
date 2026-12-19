@@ -229,7 +229,7 @@ int main() {
   for (int s : visible_sections()) {
     core().sec = s;
     for (int i = 0; i < (int)items(s).size(); i++) {
-      core().item = i;
+      core().item = i; core().zone = ZONE_ROWS;   // the menu opens on the sections; the help is the rows'
       d.clear();
       draw_menu(d, 1280, 720);
       CHECK(d.shapes > 10 && d.clips == 0 && d.has_text("What it does"));

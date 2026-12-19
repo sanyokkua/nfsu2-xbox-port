@@ -17,9 +17,12 @@
 #include "guest_vmem.h"
 #include "contig_arena.h"
 #include "vblank_hold.h"
+#include "pvideo.h"
+#include "jmp_slots.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <errno.h>
 #include <setjmp.h>
 #if !defined(_WIN32)
 #include <unistd.h>   /* _exit */
@@ -1077,9 +1080,42 @@ void xbox_Nv2aHoldInterrupts(int on)
  * pending); the vblank hold keeps PMC bit 24 and PCRTC bit 0. Never the whole
  * of PMC_INTR: D3D's vblank DPC acknowledges PCRTC and spins until bit 24
  * drops. */
+/* Set by the renderer; called by the register thread on every pass, on the
+ * thread that runs the pushbuffer executor and so the renderer. */
+void (*nv2a_idle_hook)(volatile uint32_t *regs);
+
+/* RECOMP_PVIDEO_TRACE=1: the overlay registers each time they change (first 40 changes). */
+static void pvideo_trace(const volatile uint32_t *regs)
+{
+    static int on = -1, said;
+    static uint32_t last[8];
+    static const uint32_t offs[8] = { PVIDEO_BUFFER, PVIDEO_OFFSET, PVIDEO_SIZE_IN, PVIDEO_DS_DX,
+                                      PVIDEO_POINT_OUT, PVIDEO_SIZE_OUT, PVIDEO_FORMAT, PVIDEO_COLOR_KEY };
+    uint32_t now[8];
+    int i, changed = 0;
+
+    if (on < 0) { const char *e = getenv("RECOMP_PVIDEO_TRACE"); on = e && *e == '1'; }
+    if (!on || said >= 40)
+        return;
+    for (i = 0; i < 8; i++) {
+        now[i] = PVIDEO_REG(regs, offs[i]);
+        changed |= now[i] != last[i];
+    }
+    if (!changed)
+        return;
+    memcpy(last, now, sizeof last);
+    said++;
+    fprintf(stderr, "  [PVIDEO] buffer %X offset %08X (base %08X) in %08X dsdx %08X dtdy %08X out %08X+%08X "
+            "format %08X key %08X\n", now[0], now[1], PVIDEO_REG(regs, PVIDEO_BASE), now[2], now[3],
+            PVIDEO_REG(regs, PVIDEO_DT_DY), now[4], now[5], now[6], now[7]);
+}
+
 static void nv2a_ack_pass(volatile uint32_t *regs)
 {
     int held, vblank;
+
+    pvideo_ack(regs);       /* an overlay stop clears BUFFER, as the hardware does */
+    pvideo_trace(regs);
 
     ack_guard_enter();
     held = s_intr_hold > 0;
@@ -1223,6 +1259,11 @@ static DWORD WINAPI nv2a_ack_thread(LPVOID param)
         counter_mirrors_tick();
         frame_counters_tick();
         framebuffer_probe_tick();
+        {                        /* the renderer: a movie on the video overlay with no flips */
+            void (*idle)(volatile uint32_t *) = __atomic_load_n(&nv2a_idle_hook, __ATOMIC_ACQUIRE);
+            if (idle)
+                idle(regs);
+        }
 
         /* Which framebuffer the display would be scanning out.
          *
@@ -1530,7 +1571,16 @@ static RECOMP_TLS int             s_jmp_used;
 
 jmp_buf *recomp_setjmp_slot(uint32_t buf_va)
 {
-    int i;
+    int i, n = 0;
+
+    /* Drop the buffers of frames that have returned (jmp_slots.h). */
+    for (i = 0; i < s_jmp_used; i++)
+        if (jmp_slots_live(s_jmp[i].buf_va, g_esp)) {
+            if (n != i)
+                s_jmp[n] = s_jmp[i];
+            n++;
+        }
+    s_jmp_used = n;
 
     for (i = 0; i < s_jmp_used; i++)
         if (s_jmp[i].buf_va == buf_va)
@@ -1611,7 +1661,7 @@ static unsigned  s_watchdog_secs;
 static int peek_readable(uint32_t va)
 {
     struct { const void *mapped; uint32_t base; uint64_t size; } win[] = {
-        { g_memory_base,   XBOX_BASE_ADDRESS, (uint64_t)g_memory_size },
+        { g_memory_base,   XBOX_MAP_START,    (uint64_t)g_memory_size },   /* mapped from 0: the TIB page too */
         { g_contig_memory, XBOX_CONTIG_BASE,  XBOX_CONTIG_SIZE },
         { g_nv2a_memory,   XBOX_NV2A_BASE,    XBOX_NV2A_SIZE },
         { g_mcpx_memory,   XBOX_MCPX_BASE,    XBOX_MCPX_SIZE },
@@ -1841,8 +1891,8 @@ static int watch_arm(uint32_t va)
             g_watch_veh = NULL;
         }
         g_watch_page = NULL;
-        fprintf(stderr, "  WATCH: cannot trap 0x%08X; not armed\n",
-                g_watch_va);
+        fprintf(stderr, "  WATCH: cannot trap 0x%08X; not armed (%s)\n",
+                g_watch_va, strerror(errno));
         return 0;
     }
     fprintf(stderr, "  WATCH: writes to the page of 0x%08X are trapped "
@@ -3310,10 +3360,10 @@ void xbox_FreeThreadStack(uint32_t stack_top)
  * textures and frame buffers as it loads areas, and a window that only grows
  * fills up within a long session.
  *
- * The arena starts above the loaded image, so the physical addresses it hands
- * out (VA - XBOX_CONTIG_BASE) never equal a low-RAM VA, which
- * MmGetPhysicalAddress passes through unchanged: a device can tell the two
- * apart (xbox_ContiguousIsPhysical). */
+ * The arena starts above the loaded image, but its physical addresses
+ * (VA - XBOX_CONTIG_BASE) do meet the VAs of the title's heap once it has
+ * grown: MmGetPhysicalAddress tags ordinary RAM (xbox_phys_tag.h), and a
+ * device tells the two apart with xbox_phys_to_guest. */
 #define CONTIG_MAX_BLOCKS 16384
 static ContigBlock s_contig_store[CONTIG_MAX_BLOCKS];
 static ContigArena s_contig;            /* floor 0 until the first allocation */

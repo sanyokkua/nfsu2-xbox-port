@@ -37,6 +37,7 @@
 #include <time.h>
 
 #include "../kernel/nv2a_backend.h"
+#include "../kernel/pvideo.h"
 #include "mtl_pipes.h"
 #include "mtl_renderer.h"
 #include "mtl_translate.h"
@@ -76,7 +77,7 @@ void nv2a_mtl_post_reload(void) { nv2a_post_reload(); }
 
 static struct {
     int log_creates, trace_budget;
-    int overlay_shot, invariant, want_bc, log_tex_changes, cube_maps, stencil_op_zero;
+    int overlay_shot, shot_presented, invariant, want_bc, log_tex_changes, cube_maps, stencil_op_zero;
     int depth_clamp_pixel, clip_cull, poly_offset, slope_by_scale, atest_round;
     int draw_stats, fps_log, fps_cap, surf_log, early_cubes, mip_chains, keep_title_filter;
     int probe, instancing;                 /* instancing: 0 off, 1 on, 2 every other frame */
@@ -122,6 +123,9 @@ static void load_options(void)
     Opt.log_creates = getenv("RECOMP_GL_TRACE") != NULL;
     Opt.trace_budget = (int)env_num("RECOMP_MTL_TRACE", 0);
     Opt.overlay_shot = getenv("NFSU2_OVERLAY_SHOT") != NULL;
+    /* RECOMP_SHOT_PRESENTED=1: the title side's shots (nv2a_mtl_shot) are of the presented picture, after the post
+     * passes (FXAA, gamma, effects) and before the settings menu, instead of the game's render target */
+    Opt.shot_presented = env_flag("RECOMP_SHOT_PRESENTED", 0);
     Opt.invariant = env_flag("RECOMP_MTL_INVARIANT", 1);
     Opt.want_bc = env_flag("RECOMP_GL_DXT", 1);
     Opt.tex_budget = (size_t)env_num("RECOMP_GL_TEX_MB", 256) << 20;
@@ -289,6 +293,110 @@ static struct {
     double upload_mb, upload_ms;
     uint32_t spills, flushes, dropped;       /* staging: into a spare, GPU flush and wait, work dropped */
 } FrameStat;
+
+/* RECOMP_MTL_SKIP_FILE=<path>: a bring-up probe that finds which draw paints a wrong area. The file holds
+ * "<first> <last> [trace]": draws of each frame in that index range are skipped; with "trace" each is also printed
+ * once. "tex <hex address>" skips every draw that binds that texture on any stage. Read again about once a second, so a run can be bisected live. Off unless the variable is set. */
+static int debug_skip_draw(uint32_t index, const Nv2aRawBatch *b)
+{
+    static const char *path;
+    static int on = -1, trace;
+    static uint32_t lo = 1, hi = 0, last_read, traced_frame, skip_tex, dump_tex;
+    if (on < 0) {
+        path = getenv("RECOMP_MTL_SKIP_FILE");
+        on = path && *path;
+    }
+    if (!on)
+        return 0;
+    if (index == 0 && R.frame - last_read >= 30) {
+        FILE *f = fopen(path, "r");
+        char word[16] = "";
+        last_read = R.frame;
+        if (f) {
+            unsigned a = 1, z = 0;
+            char head[16] = "";
+            if (fscanf(f, "%15s", head) == 1 && !strcmp(head, "dump")) {
+                unsigned t = 0;
+                if (fscanf(f, "%x", &t) == 1)
+                    dump_tex = t;
+                lo = 1;
+                hi = 0;
+            } else if (!strcmp(head, "tex")) {
+                unsigned t = 0;
+                lo = 0;
+                hi = 0xFFFFFFFFu;
+                if (fscanf(f, "%x", &t) == 1)
+                    skip_tex = t;
+                trace = 0;
+            } else if ((skip_tex = 0, sscanf(head, "%u", &a) == 1) && fscanf(f, "%u %15s", &z, word) >= 1) {
+                lo = a;
+                hi = z;
+                trace = !strcmp(word, "trace");
+                traced_frame = 0;
+            }
+            fclose(f);
+        }
+    }
+    for (int t = 0; dump_tex && t < 4; t++) {
+        const uint32_t *st = &b->regs[(0x1B00u + 0x40u * (uint32_t)t) / 4];
+        uint32_t fmt = st[1], w = 1u << ((fmt >> 20) & 0xF), h = 1u << ((fmt >> 24) & 0xF), *px;
+        char out[700];
+        if (b->tex_va[t] != dump_tex)
+            continue;
+        if (mu_tex_is_linear((fmt >> 8) & 0xFF)) {
+            w = b->regs[(0x1B1Cu + 0x40u * (uint32_t)t) / 4] >> 16;
+            h = b->regs[(0x1B1Cu + 0x40u * (uint32_t)t) / 4] & 0xFFFF;
+        }
+        px = calloc((size_t)w * h, 4);
+        if (px) {
+            Nv2aTexture desc = { dump_tex, w, h, st[4] >> 16, (fmt >> 8) & 0xFF, 1, 1 };
+            int ok = nv2a_backend_decode_texture(&desc, px);
+            snprintf(out, sizeof out, "%s.%08X_fmt%02X_%ux%u.bmp", path, dump_tex, (fmt >> 8) & 0xFF, w, h);
+            if (ok && getenv("RECOMP_MTL_DUMP_ALPHA"))       /* dev: the alpha channel as grey */
+                for (uint32_t i = 0; i < w * h; i++)
+                    px[i] = (px[i] & 0xFF000000u) | ((px[i] >> 24) * 0x010101u);
+            if (ok)
+                mu_write_bmp(out, (const uint8_t *)px, w, h, (size_t)w * 4);
+            fprintf(stderr, "[skip] dump %08X stage %d format %08X %ux%u: %s\n", dump_tex, t, fmt, w, h,
+                    ok ? out : "cannot decode");
+            fprintf(stderr, "[skip]   draw %u stages %08X specular-enable %08X final %08X %08X fog-enable %08X "
+                    "combiners %08X\n", index, b->regs[0x1E70 / 4], b->regs[0x3B8 / 4], b->regs[0x288 / 4],
+                    b->regs[0x28C / 4], b->regs[0x29C / 4], b->regs[0x1E60 / 4]);
+            for (int c = 0; c < 8 && c < (int)(b->regs[0x1E60 / 4] & 0xF); c++)
+                fprintf(stderr, "[skip]   comb %d rgb in %08X out %08X alpha in %08X out %08X\n", c,
+                        b->regs[(0xAC0u + 4u * c) / 4], b->regs[(0x1E40u + 4u * c) / 4], b->regs[(0x260u + 4u * c) / 4],
+                        b->regs[(0xAA0u + 4u * c) / 4]);
+            free(px);
+        }
+        dump_tex = 0;
+    }
+    if (index < lo || index > hi)
+        return 0;
+    if (skip_tex) {
+        int hit = 0;
+        for (int t = 0; t < 4; t++)
+            hit |= b->tex_va[t] == skip_tex;
+        return hit;
+    }
+    if (trace && (traced_frame == 0 || traced_frame == R.frame)) {
+        traced_frame = R.frame;
+        fprintf(stderr, "[skip] frame %u draw %u prim %u verts %u surf %08X tex %08X %08X %08X %08X\n", R.frame, index,
+                b->prim, b->vertex_count, b->color_va, b->tex_va[0], b->tex_va[1], b->tex_va[2], b->tex_va[3]);
+        for (int t = 0; t < 4; t++) {
+            const uint32_t *st = &b->regs[(0x1B00u + 0x40u * (uint32_t)t) / 4];
+            fprintf(stderr, "[skip]   stage %d format %08X address %08X control0 %08X filter %08X size %08X\n", t,
+                    st[1], st[2], st[3], st[5], st[7]);
+        }
+        fprintf(stderr, "[skip]   shader stages %08X specular-enable %08X final %08X %08X fog-enable %08X "
+                "combiners %08X\n", b->regs[0x1E70 / 4], b->regs[0x3B8 / 4], b->regs[0x288 / 4], b->regs[0x28C / 4],
+                b->regs[0x29C / 4], b->regs[0x1E60 / 4]);
+        for (int c = 0; c < 8 && c < (int)(b->regs[0x1E60 / 4] & 0xF); c++)
+            fprintf(stderr, "[skip]   comb %d rgb in %08X out %08X alpha in %08X out %08X\n", c,
+                    b->regs[(0xAC0u + 4u * c) / 4], b->regs[(0x1E40u + 4u * c) / 4], b->regs[(0x260u + 4u * c) / 4],
+                    b->regs[(0xAA0u + 4u * c) / 4]);
+    }
+    return 1;
+}
 static struct {
     uint32_t spills, flushes, dropped, skipped;   /* totals since the last [mtl] per-frame line */
     double worst_wait_ms;                          /* largest per-frame shader wait in that span */
@@ -633,6 +741,7 @@ typedef struct {
     uint32_t aa_x, aa_y;
     uint32_t version;                   /* bumped by every draw, clear and rescale */
     uint32_t used_frame;
+    uint32_t guest_digest;              /* the guest bytes under the surface when it was made */
     id<MTLTexture> tex;
 } RenderTarget;
 
@@ -644,6 +753,15 @@ typedef struct {
 
 static RenderTarget g_targets[TARGET_SLOTS];
 static DepthBuf g_depths[DEPTH_SLOTS];
+
+/* A sample of the guest bytes under a render target. The GPU's drawing never reaches guest memory here (it stays in
+ * Metal), so these bytes change only when the title's CPU code writes them: memory reused for something else. */
+static const uint8_t *guest_ptr(uint32_t addr);
+static uint32_t target_digest(const RenderTarget *t)
+{
+    size_t n = (size_t)t->title_w * t->title_h * 2u;    /* the smallest pixel size; never past the surface */
+    return mu_hash_sampled(guest_ptr(t->addr), n);
+}
 
 static int target_lookup(uint32_t addr)
 {
@@ -717,6 +835,7 @@ static int target_for(const Nv2aSurface *s, uint32_t addr)
         if (printed++ < 200)
             fprintf(stderr, "[surf] frame %u: 0x%08X %ux%u -> %ux%u\n", R.frame, addr, w, h, sw, sh);
     }
+    t->guest_digest = target_digest(t);
     t->tex = new_texture(MTLPixelFormatBGRA8Unorm, sw, sh, MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead);
     if (!t->tex) {
         SAY("surface 0x%08X %ux%u: texture creation failed\n", addr, sw, sh);
@@ -2258,10 +2377,12 @@ static void draw_one(const Nv2aRawBatch *b)
     R.recent_regs = regs;
     Stat.draws++;
     FrameStat.draws++;
+    if (debug_skip_draw(FrameStat.draws - 1, b))
+        return;
     if (Opt.trace_budget > 0) {
         Opt.trace_budget--;
-        fprintf(stderr, "  [MTLT] draw prim %u verts %u idx %u xform %u surf %08X zeta %08X\n", b->prim,
-                b->vertex_count, b->index_count, b->xform, b->color_va, b->zeta_va);
+        fprintf(stderr, "  [MTLT] draw prim %u verts %u idx %u xform %u surf %08X zeta %08X tex %08X %08X\n", b->prim,
+                b->vertex_count, b->index_count, b->xform, b->color_va, b->zeta_va, b->tex_va[0], b->tex_va[1]);
     }
 
     /* instancing: the same draw again with other constants joins the held one */
@@ -2854,7 +2975,7 @@ static int setup(void)
     if (R.layer) {
         R.layer.device = R.dev;
         R.layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
-        R.layer.framebufferOnly = !Opt.overlay_shot;
+        R.layer.framebufferOnly = !(Opt.overlay_shot || Opt.shot_presented);
         R.layer.maximumDrawableCount = 3;
         R.layer.displaySyncEnabled = nv2a_post_pace_mode() != 0;
     }
@@ -3031,6 +3152,7 @@ static void dump_listed_targets(const char *stem)
  * presented target, and the RECOMP_GL_DUMP_SURF targets, written at the next flip. */
 static pthread_mutex_t g_shot_lock = PTHREAD_MUTEX_INITIALIZER;
 static char g_shot_stem[600];
+static char g_shot_presented[700];         /* render thread only: the path of a shot to take at the next present */
 
 void nv2a_mtl_shot(const char *stem)
 {
@@ -3048,6 +3170,10 @@ static void write_shot(void)
     pthread_mutex_unlock(&g_shot_lock);
     if (!stem[0])
         return;
+    if (Opt.shot_presented) {               /* taken in present(), from the drawable */
+        snprintf(g_shot_presented, sizeof g_shot_presented, "%s.bmp", stem);
+        return;
+    }
     snprintf(path, sizeof path, "%s.bmp", stem);
     write_texture_bmp(g_targets[R.shown_target].tex, path);
     if (Opt.dump_targets[0])
@@ -3141,18 +3267,136 @@ static void present_log(id<CAMetalDrawable> drawable, double target)
     }];
 }
 
-static void present(void)
+/* ======================================================================
+ * The video overlay (PVIDEO, ../kernel/pvideo.h)
+ *
+ * XDK D3D shows XMV movies through the overlay: a packed 4:2:2 surface the
+ * display scans out over the picture, with no 3D draws and, while a movie
+ * plays, no flips. It is converted to BGRA on the CPU (one 720x480 frame is
+ * under a millisecond) into one texture per frame slot, and drawn over the
+ * presented picture; with no flips the register thread presents it itself
+ * (nv2a_mtl_overlay_tick).
+ * ====================================================================== */
+
+static struct {
+    volatile uint32_t *regs;          /* the NV2A register block, from the register thread */
+    id<MTLTexture> tex[FRAMES];
+    uint8_t *rows;                    /* the last converted frame, BGRA */
+    uint32_t w, h;
+    double last_ms;
+    int was_showing;                  /* shown at the last overlay tick */
+    int said_key, said_in, said_fmt, said_span;
+} Ov;
+
+#define PVIDEO_RAM_BYTES 0x04000000u  /* 64 MB: the retail console's RAM */
+
+/* Convert the overlay surface into this frame slot's texture; 0 if there is nothing to show. */
+static int overlay_upload(void)
 {
+    volatile uint32_t *r = Ov.regs;
+    uint32_t in, w, h, fmt, pitch, phys, y;
+    const uint8_t *src;
+    id<MTLTexture> tex;
+
+    if (!r || !pvideo_showing(r))
+        return 0;
+    in = PVIDEO_REG(r, PVIDEO_SIZE_IN);
+    w = in & 0x7FEu;                                 /* 4:2:2: whole pixel pairs */
+    h = (in >> 16) & 0x7FFu;
+    fmt = PVIDEO_REG(r, PVIDEO_FORMAT);
+    pitch = fmt & 0x1FFFu;
+    if (w < 2 || !h || pitch < w * 2)
+        return 0;
+    if (((fmt >> 16) & 3u) != 1u) {                 /* 1: LE_CR8YB8CB8YA8 (YUY2), the one D3D uses */
+        if (!Ov.said_fmt++)
+            SAY("video overlay: colour format %u not handled\n", (fmt >> 16) & 3u);
+        return 0;
+    }
+    /* The surface is a physical address; the contiguous window at 0x80000000 is that view. */
+    phys = (PVIDEO_REG(r, PVIDEO_BASE) + PVIDEO_REG(r, PVIDEO_OFFSET)) & 0x0FFFFFFFu;
+    if ((uint64_t)phys + (uint64_t)(h - 1) * pitch + (uint64_t)w * 2 > PVIDEO_RAM_BYTES) {
+        if (!Ov.said_span++)
+            SAY("video overlay: surface %08X (%ux%u, pitch %u) runs past RAM; not shown\n", phys, w, h, pitch);
+        return 0;
+    }
+    if (w != Ov.w || h != Ov.h || !Ov.rows) {
+        free(Ov.rows);
+        Ov.rows = malloc((size_t)w * h * 4);
+        for (int i = 0; i < FRAMES; i++)
+            Ov.tex[i] = nil;
+        Ov.w = w;
+        Ov.h = h;
+        if (!Ov.rows)
+            return 0;
+    }
+    if ((fmt >> 20) & 1u && !Ov.said_key++)
+        SAY("video overlay: colour-key display (key %08X) not emulated; drawn over the picture\n",
+            PVIDEO_REG(r, PVIDEO_COLOR_KEY));
+    if (PVIDEO_REG(r, PVIDEO_POINT_IN) && !Ov.said_in++)
+        SAY("video overlay: source origin %08X ignored\n", PVIDEO_REG(r, PVIDEO_POINT_IN));
+    src = guest_ptr(0x80000000u | phys);
+    for (y = 0; y < h; y++)
+        pvideo_row_to_bgra(src + (size_t)y * pitch, Ov.rows + (size_t)y * w * 4, w, PVIDEO_YUY2);
+    tex = Ov.tex[R.cur];
+    if (!tex) {
+        MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
+                                                                                      width:w height:h mipmapped:NO];
+        d.usage = MTLTextureUsageShaderRead;
+        d.storageMode = MTLStorageModeShared;
+        tex = Ov.tex[R.cur] = [R.dev newTextureWithDescriptor:d];
+        if (!tex)
+            return 0;
+    }
+    [tex replaceRegion:MTLRegionMake2D(0, 0, w, h) mipmapLevel:0 withBytes:Ov.rows bytesPerRow:(NSUInteger)w * 4];
+    return 1;
+}
+
+/* Draw the overlay over the picture: `area` is where the title's frame of frame_w x frame_h is shown. */
+static int overlay_draw(id<MTLTexture> dst, MTLViewport area, double frame_w, double frame_h)
+{
+    volatile uint32_t *r = Ov.regs;
+    uint32_t pt, sz;
+    double ow, oh, used_w, used_h, sx, sy;
+    float uv[4];
+    MTLViewport at;
+
+    if (!overlay_upload())
+        return 0;
+    pt = PVIDEO_REG(r, PVIDEO_POINT_OUT);
+    sz = PVIDEO_REG(r, PVIDEO_SIZE_OUT);
+    ow = sz & 0xFFFu;
+    oh = (sz >> 16) & 0xFFFu;
+    if (ow < 1 || oh < 1 || frame_w < 1 || frame_h < 1)
+        return 0;
+    /* DS_DX / DT_DY: source pixels per screen pixel, 12.20 fixed point */
+    used_w = round((ow - 1) * PVIDEO_REG(r, PVIDEO_DS_DX) / 1048576.0) + 1;   /* last pixel sampled, plus one */
+    used_h = round((oh - 1) * PVIDEO_REG(r, PVIDEO_DT_DY) / 1048576.0) + 1;
+    uv[0] = 0;
+    uv[1] = 0;
+    uv[2] = (float)fmin(1.0, used_w / Ov.w);
+    uv[3] = (float)fmin(1.0, used_h / Ov.h);
+    sx = area.width / frame_w;
+    sy = area.height / frame_h;
+    at = (MTLViewport){ area.originX + (pt & 0xFFFu) * sx, area.originY + ((pt >> 16) & 0xFFFu) * sy, ow * sx, oh * sy,
+                        0, 1 };
+    textured_quad(Ov.tex[R.cur], dst, 0, uv, at, 0, QUAD_PRESENT);
+    return 1;
+}
+
+/* Present the shown picture (and the video overlay over it). 0: no drawable; 1: presented; 2: with the overlay. */
+static int present(void)
+{
+    int shown = 1;
     id<CAMetalDrawable> drawable;
     CGSize size;
     double win_w, win_h, refresh, target = 0.0;
     nv2a_mtl_host_gate();
     size = R.layer.drawableSize;
     if (size.width < 1 || size.height < 1)
-        return;
+        return 0;
     drawable = [R.layer nextDrawable];
     if (!drawable)
-        return;
+        return 0;
     win_w = size.width;
     win_h = size.height;
     close_render();
@@ -3165,10 +3409,19 @@ static void present(void)
             pic_w = pic_h * xbox_video_aspect();     /* the whole picture, at its shape: never cut */
         nv2a_post_present_area(win_w, win_h, pic_w, pic_h, &area.originX, &area.originY, &area.width, &area.height);
         textured_quad(t->tex, drawable.texture, 0, kWholeUV, area, 1, QUAD_PRESENT);
+        shown += overlay_draw(drawable.texture, area, pic_w, pic_h);
     } else {
+        MTLViewport area = { 0, 0, 0, 0, 0, 1 };
         textured_quad(nil, drawable.texture, 0, NULL, (MTLViewport){ 0 }, 1, QUAD_PLAIN);
+        nv2a_post_present_area(win_w, win_h, 640, 480, &area.originX, &area.originY, &area.width, &area.height);
+        shown += overlay_draw(drawable.texture, area, 640, 480);
     }
     nv2a_post_fps_counter(R.cb, drawable.texture);
+    if (g_shot_presented[0]) {
+        write_texture_bmp(drawable.texture, g_shot_presented);
+        fprintf(stderr, "[shot] frame %u (presented): %s\n", R.frame, g_shot_presented);
+        g_shot_presented[0] = 0;
+    }
     if (nv2a_mtl_overlay_hook)
         nv2a_mtl_overlay_hook((__bridge void *)R.cb, (__bridge void *)drawable.texture);
     if (nv2a_post_pace_mode() != 0 || Opt.fps_log)
@@ -3204,6 +3457,7 @@ static void present(void)
         [R.cb presentDrawable:drawable afterMinimumDuration:nv2a_post_pace_hold()];
     else
         [R.cb presentDrawable:drawable];
+    return shown;
 }
 
 static void print_notes(void)
@@ -3241,6 +3495,25 @@ static void print_notes(void)
             fprintf(stderr, "[probe] frame %u: partial colour clears %u (masks %04X), front-and-back culled draws %u "
                     "(%u with stencil)\n", R.frame, Note.partial_clears, Note.partial_masks, Note.both_culled,
                     Note.both_culled_stencil);
+    }
+}
+
+/* A render target whose guest memory the title has written since the target was made is memory freed and reused
+ * (a texture loaded, a movie frame decoded): it is no longer that target. Kept, it stood in for the new texture at
+ * that address -- after a FlatOut 2 stunt the menu's backdrop and video sampled the stunt's white-cleared shadow
+ * targets instead (owner play test 4, 2026-12-18). A later draw into the address makes a fresh target. */
+static void retire_overwritten_targets(void)
+{
+    static int said;
+    for (int i = 0; i < TARGET_SLOTS; i++) {
+        RenderTarget *t = &g_targets[i];
+        if (!t->live || i == R.shown_target || i == Enc.target || target_digest(t) == t->guest_digest)
+            continue;
+        if (said++ < 20)
+            fprintf(stderr, "[mtl] frame %u: surface 0x%08X (%ux%u) overwritten by the title; no longer a render "
+                    "target\n", R.frame, t->addr, t->title_w, t->title_h);
+        t->live = 0;
+        t->tex = nil;
     }
 }
 
@@ -3386,6 +3659,7 @@ static void flip(void)
         nv2a_post_flip(R.shown_target >= 0 ? &ps : NULL);
     }
     mp_flip();
+    retire_overwritten_targets();
     if (Opt.probe)
         probe_target_memory();
     print_notes();
@@ -3403,6 +3677,54 @@ static void flip(void)
     }
 }
 
+/* The register thread, every pass: a movie on the overlay with no flips from the title is presented here, once a
+ * refresh. While the title flips, present() draws the overlay with its frames. */
+static void overlay_tick(volatile uint32_t *regs)
+{
+    double now;
+    int showing, shown;
+    char stem[600] = "";
+
+    Ov.regs = regs;
+    showing = pvideo_showing(regs);
+    if (R.headless || (!showing && !Ov.was_showing))
+        return;
+    now = now_ms();
+    /* The title flips: present() draws the overlay with its frames. */
+    if (now - R.prev_flip_ms < 100.0 || now - Ov.last_ms < 1000.0 / 60.0)
+        return;
+    if (!ensure_ready())
+        return;
+    Ov.was_showing = showing;           /* stopped: present once more, the picture without it */
+    Ov.last_ms = now;
+    @autoreleasepool {
+        release_held();
+        close_render();
+        close_blit();
+        shown = present();
+        if (shown == 2) {                    /* a shot asked for now is the movie frame on screen */
+            pthread_mutex_lock(&g_shot_lock);
+            snprintf(stem, sizeof stem, "%s", g_shot_stem);
+            g_shot_stem[0] = 0;
+            pthread_mutex_unlock(&g_shot_lock);
+        }
+        if (stem[0] && Ov.rows) {
+            char path[700];
+            snprintf(path, sizeof path, "%s.bmp", stem);
+            mu_write_bmp(path, Ov.rows, Ov.w, Ov.h, (size_t)Ov.w * 4);
+            fprintf(stderr, "[shot] overlay: %s\n", path);
+        }
+        if (R.upload) {
+            close_upload_blit();
+            submit(R.upload, 0, 0);
+            R.upload = nil;
+        }
+        submit(R.cb, 1, 1);
+        R.cb = nil;
+        next_frame_slot();
+    }
+}
+
 /* ======================================================================
  * Registration, quit
  * ====================================================================== */
@@ -3414,6 +3736,7 @@ static const Nv2aBackend kMetalBackend = { clear, draw_cpu_unused, flip, draw_ra
 void nv2a_mtl_install(void)
 {
     nv2a_backend_register(&kMetalBackend);
+    __atomic_store_n(&nv2a_idle_hook, overlay_tick, __ATOMIC_RELEASE);
     fprintf(stderr, "[BOOT] NV2A Metal renderer registered\n");
 }
 

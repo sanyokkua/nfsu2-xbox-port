@@ -1,5 +1,52 @@
 # Changelog
 
+## 0.2.1 (2026-12-19)
+
+Shared fixes from the FlatOut Xbox port (`flatout-xbox-port`, branch `stage1/engine`): the lifter, the guest kernel, the
+renderer, the sound and the settings menu. Races come out exactly as in 0.2.0 (step logs identical, see Technical). Update
+with the installer's **Rebuild**; saves and settings stay.
+
+### For players
+
+- **Settings menu:** three parts: the sections on the left, a section's settings, and the Exit Game / Close Menu buttons.
+  **A** (Enter) goes into a section, **B** (Esc) goes back to the sections and from there closes the menu, **RB** (E,
+  Tab) jumps to Close Menu, **LB** (Q) to the sections. A frame shows where you are. The mouse pointer is hidden over the
+  game and shows while the menu is open.
+- **Sound:** voice volume changes ramp over each 32-sample block instead of jumping, the resampler is Hermite
+  instead of linear (less hiss on pitched-down sounds), a looping sound plays its last sample on each lap, and the output
+  limiter leaves everything below 80 % of full scale untouched (it was a soft curve over all levels). Levels in a race
+  are the same within 0.3 dB; nothing clips. Heard in the owner's play test (2026-12-19): no fault.
+- **Play-tested** with a pad on 2026-12-19 (the new settings menu, races, sound): no glitches.
+- **Xbox Live:** the console reports no network link. Choosing Xbox Live, Yes, then Create New Account and OK still closes
+  the game, as the Xbox leaves it for the dashboard there; the other Xbox Live menus open and close as before.
+
+### Technical
+
+- Lifter fixes (each with a test that fails before and passes after, from FlatOut): `cpuid` answers as the Xbox's
+  Pentium III; `fcmovcc`; x87 unordered compares set ZF/PF/CF; `lahf` after `fcomi`; `comiss` conditions on NaN; ZF/SF
+  after `lock xadd`; a jump table's unused slot 0; `push ecx` + register save is a prologue; a lone `int3` is padding only
+  when it aligns the next function; `mov edi, edi` before a switch table is not a function start; a ZF join reads the
+  result saved at the setter; two joins that compiled as never taken; `fprem`/`fprem1` status, `fxtract`, `fscale` for
+  any exponent; KPCR Irql and DpcRoutineActive per thread. NFSU2's own joins of different widths and setters (0.2.0) stay.
+- Relift: 19,839 functions (19,941 in 0.2.0; 104 gone, 2 added): about 100 starts were the padding before switch tables, decoded table data;
+  3 new seeds (the CRT's sinh entry `0x2D85C4`, which the int3 rule dropped, and two indirect-call targets on the Xbox
+  Live paths, `0x271472` and `0x30684A`, that were missing in 0.2.0 too). Stub check: 5 stubs, 0 real code.
+- **Same races:** the seeded proof race (30 fps, 4:3) and the owner's recorded drive (60 fps tweak, Screen, Hor+, 16,786
+  race steps) give step logs identical to 0.2.0's in every race-step field but the host frame time, with every fix in.
+- Kernel: thread objects for `GetExitCodeThread`; setjmp buffers of returned frames dropped; `MEM_COMMIT` widens to 16 KB
+  host pages; `PhyGetLinkState` reports no link; heap physical addresses carry a tag (the APU no longer reads the arena in
+  their place); file buffers in committed extended memory are the title's own. The dashboard launch refusal from FlatOut
+  is in the shared kernel but off for this game (`RECOMP_DASHBOARD_LAUNCH=exit`): NFSU2 frees its state before it asks,
+  and came back into the menus to crash (`docs/PORTING.md` section 35).
+- Renderer: viewport methods write transform constants 58/59; the colour clear value in the surface's format; the PVIDEO
+  overlay; a render target the title overwrites with a texture is dropped; the title's scan-out gamma ramp is applied at
+  present (NFSU2 loads an identity ramp, so the picture is unchanged).
+- Sound: the sample-counter gap fix and loop end; output and DSP-stage limiters linear to 80 %; stereo downmix as the
+  Xbox's (no LFE, no dry I3DL2 send; NFSU2's LFE carries only a moment at boot, over 40 dB under the mix, and its I3DL2 send nothing); `RECOMP_APU_BIN_STATS=1` prints each busy mix bin's level and
+  each voice's routes.
+- Tools: `immscan` lists script-registered C functions and overlapping pushes; `publish_check` is NUL-safe and
+  case-blind; the installer kills a stuck child; the overlay test covers Back while a direction is held (fixed here).
+
 ## 0.2.0 (2026-12-17)
 
 The port moves to the porting kit's installer and settings menu, runs races at the Xbox's own speed, and the code that came

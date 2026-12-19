@@ -1162,5 +1162,17 @@
  {
   "start": "0x00257291",
   "note": "Stub check round 6 (NFSU1 lifter, 2026-12-15): a setter after a byte table; the lifter decoded the table into it"
+ },
+ {
+  "start": "0x00271472",
+  "note": "Indirect-call target observed at runtime (2026-12-19, Xbox Live sign-in, the dashboard hand-off): follows a ret; decodes as a function body."
+ },
+ {
+  "start": "0x0030684A",
+  "note": "Indirect-call target observed at runtime (2026-12-19, XNET, the Xbox Live sign-in with a link): follows a ret; decodes as a function body."
+ },
+ {
+  "start": "0x002D85C4",
+  "note": "The CRT's sinh entry (its descriptor in .data names it); after a lone unaligned int3, so the padding rule no longer starts a function there (2026-12-19)."
  }
 ]
