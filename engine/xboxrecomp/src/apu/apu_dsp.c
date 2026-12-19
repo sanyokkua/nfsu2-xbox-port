@@ -22,6 +22,7 @@
  * version 2 of the License, or (at your option) any later version.
  */
 
+#include "apu_mixmath.h"
 #include "apu_state.h"
 #include "fpconv.h"
 
@@ -251,10 +252,13 @@ void mcpx_apu_dsp_frame(MCPXAPUState *d,
                 }
             }
             /* Summing every bin goes past full scale (1.33 in the intro
-             * movies), and a hard clamp there is audible distortion. tanh is
-             * near-linear below ~0.5 and bends smoothly into [-1, 1]. */
-            left = tanhf(left);
-            right = tanhf(right);
+             * movies), and a hard clamp there is audible distortion (the
+             * Xbox's DSP saturates). The limiter is exactly linear up to 80 %
+             * and bends smoothly into (-1, 1) above it; a tanh over the whole
+             * range took 0.7 dB off every half-scale sample and squashed all
+             * loud sound. */
+            left = apu_soft_limit(left, 0.8f, 1.0f);
+            right = apu_soft_limit(right, 0.8f, 1.0f);
 
             /* Convert to 16-bit and write (not accumulate) into frame buffer.
              * Each of the 8 sub-frames writes its own 32-sample slice. */
