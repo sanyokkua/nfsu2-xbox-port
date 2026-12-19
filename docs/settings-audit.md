@@ -211,9 +211,10 @@ What the backport (`docs/PORTING.md` section 35) can change, row by row; the row
 - **The menu itself:** three zones, LB/RB, Back one zone up, the pointer hidden over the game; the kit core's rows
   (Display mode, Show FPS, Reset all, Exit Game) are reached the same way. Overlay tests 1,349 + 955 + 498 + 6 checks
   pass; the NFSU2 table test passes.
-- **Renderer rows (Resolution Scale, Picture, AA, anisotropic, square pixels, Effects, Motion Blur, Car Reflections):**
-  race pictures at fixed race steps, master against 0.2.1, 1x 4:3: identical at all nine steps (the final build, a run alone on the Mac; master against itself also identical). Two
+- **Renderer rows (Resolution Scale, Picture, anisotropic, square pixels, Motion Blur, Car Reflections):** the race
+  picture (the render surface, before AA, gamma and the effects) at fixed race steps, master against 0.2.1, 1x 4:3: identical at all nine steps (the final build, a run alone on the Mac; master against itself also identical). Two
 runs made while another game or a build ran beside them differed in a few car-reflection pixels and one light glow
 (at most 0.37 % of pixels by more than 12), with or without the render-target fix: drawing that follows host load, not a
 change from the backport (the step logs of those runs were identical too).
-  The renderer fixes change nothing in this game's race picture.
+  The renderer fixes change nothing in this game's race picture. AA, Effects and Gamma Modern/Warm run after it in
+  post code the backport does not touch (the scan-out ramp aside, identity here); they were not compared again.

@@ -1162,8 +1162,8 @@ comiss NaN, `fbf52d5` lock xadd flags, `f801b16` jump table slot 0, `d6d8288` pu
 `ad9566d` KPCR Irql/DpcRoutineActive per thread, `1a68e60` two never-taken joins). Each FlatOut test failed on master's
 lifter and passes now (37 new lifter tests; 620 lifter and tool tests pass, the 11 failures of a stale compiled harness are the same
 before and after, and in FlatOut).
-- Relift: 19,839 functions (19,941), 229 flag-join warnings (231), stub check 5 stubs, 0 real code. Of the 106 starts
-  gone, about 100 were `ret; mov edi, edi` padding before a switch table, whose table bytes had been decoded as a function;
+- Relift: 19,839 functions (19,941), 229 flag-join warnings (231), stub check 5 stubs, 0 real code. Against master's
+  dispatch table 104 starts are gone and 2 added (the Xbox Live seeds below); of the starts gone, about 100 were `ret; mov edi, edi` padding before a switch table, whose table bytes had been decoded as a function;
   the rest sat inside functions. A search of the XBE for each gone address found four data hits: a jump table's base
   (`0x511C0`), a pushed data address (`0x33F7A8`), a byte table (`0x251A45`) and the CRT's sinh descriptor, which names
   `0x2D85C4` (after a lone unaligned `int3`). That one is a seed now (found by the Codex review).
@@ -1181,8 +1181,8 @@ indirect calls (`0xFFFFFF00`, `0x5F535452`, `0x4D494E41`); one run of the same r
 later. Before it asks, the game stops its worker threads and frees its buffers (`PsTerminateSystemThread`, heap and
 contiguous frees in the log), as for a reboot. So NFSU2 sets `RECOMP_DASHBOARD_LAUNCH=exit` (new, shared kernel; the
 default stays the refusal): the app exits there, as on master and as the Xbox leaves the game for the dashboard.
-The other Xbox Live screens (Sign in list, Loading Gamertags with a link, Cancel) open and close without a crash, offline
-and online, and a Quick Race afterwards runs. The refused page is now also marked as holding no launch data (type
+The other Xbox Live screens open and close without a crash: offline (this branch: the Sign in list, Cancel on the
+dashboard prompt, then a Quick Race) and, on master with its network link, Loading Gamertags and back to the menu. The refused page is now also marked as holding no launch data (type
 `0xFFFFFFFF`, NFSU2's XGetLaunchInfo at `0x21B6E3` takes that as none; a zeroed page read as a title launch).
 
 **Renderer** (`d97e907`/`99fb573` PVIDEO overlay, `aa610ad` viewport constants 58/59, `96a62fa` colour clear in the
@@ -1190,7 +1190,8 @@ surface's format, `f6e23ea` a render target the title overwrites, `472e368` the 
 `RECOMP_SHOT_PRESENTED`, `dc4c9fb`/`a7cc869` the draw probe). The gamma ramp needs the game's DAC palette loader: a hook
 on `sub_002F0D10` (D3D, writes PRMDIO `0x6813C8/C9`) hands the 768-byte ramp to `video_gamma_set`. NFSU2 loads an
 identity ramp (logged `r 0/128/255 g 0/128/255 b 0/128/255` in every run), so nothing changes: Gamma Original stays the
-Xbox picture. Race pictures at race steps 300 to 4000 (`NFSU2_SHOTS`), master against this branch: identical at all nine steps (the final build, a run alone on the Mac; master against itself also identical). Two
+Xbox picture. Race pictures at race steps 300 to 4000 (`NFSU2_SHOTS`), master against this branch: identical at all nine steps (the final build, a run alone on the Mac; two master runs differ by a mean of 0.001 at one
+step). These are the render surface before the picture effects; gamma, FXAA and the post effects were not compared. Two
 runs made while another game or a build ran beside them differed in a few car-reflection pixels and one light glow
 (at most 0.37 % of pixels by more than 12), with or without the render-target fix: drawing that follows host load, not a
 change from the backport (the step logs of those runs were identical too).
@@ -1199,7 +1200,7 @@ change from the backport (the step logs of those runs were identical too).
 volume ramp per 32-sample frame and Hermite resampler with the guest's CBO timing unchanged, `9b02b21` DSP-stage limiter
 and downmix, `4b269ed` APU trace count). `RECOMP_APU_BIN_STATS=1` first (menus, the proof race, Career and Xbox Live
 menus): the mix is in bins 0/1 (front), 2 (centre, v0F5's first channel) and 4/5 (rear); the LFE (bin 3, v0F5's second
-channel) is silent but for -68 to -86 dBFS for a moment at boot; bins 6 to 10 carry nothing. So FlatOut's downmix (LFE
+channel) is silent but for -68 to -86 dBFS for one 5-second window at boot (now dropped, far below the mix); bins 6 to 10 carry nothing. So FlatOut's downmix (LFE
 off, the dry I3DL2 send off, the 3D bins at 0.565) loses no sound here and was taken; the centre stays at -3 dB on both
 sides. `RECOMP_AUDIO_DUMP`, 150 s of the proof race from 30 s, master against this branch:
 
@@ -1218,7 +1219,9 @@ NFSU2 table test now opens in the rows zone.
 
 **Tools** (`370cdae`, `f1dfb44` immscan; `f6eb5b9` installer footer; publish_check from the kit template).
 
-**Same races.** Step logs (all fields before `|` but `in=`) against master's:
+**Same races.** Step logs against master's, every race step (from race step 0) and every field after the step number
+up to `|` but `in=` (the host frame time; the main-loop count and flow flag before the race step are left out, as the
+race can start a few loop passes earlier or later):
 - the proof race (30 fps, 4:3, `NFSU2_SEED`, throttle from race step 200): 4,627 race steps identical, with every fix
   (`bl3`, `bl4`); master twice identical with itself;
 - the owner's recorded drive (`NFSU2_PAD_REPLAY`, 60 fps tweak, Screen, Hor+): 16,786 race steps identical (`rl1`, `rl3`,
