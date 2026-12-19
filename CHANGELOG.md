@@ -15,7 +15,8 @@ with the installer's **Rebuild**; saves and settings stay.
 - **Sound:** voice volume changes ramp over each 32-sample block instead of jumping, the resampler is Hermite
   instead of linear (less hiss on pitched-down sounds), a looping sound plays its last sample on each lap, and the output
   limiter leaves everything below 80 % of full scale untouched (it was a soft curve over all levels). Levels in a race
-  are the same within 0.3 dB; nothing clips. Measured, not yet heard in a play test.
+  are the same within 0.3 dB; nothing clips. Heard in the owner's play test (2026-12-19): no fault.
+- **Play-tested** with a pad on 2026-12-19 (the new settings menu, races, sound): no glitches.
 - **Xbox Live:** the console reports no network link. Choosing Xbox Live, Yes, then Create New Account and OK still closes
   the game, as the Xbox leaves it for the dashboard there; the other Xbox Live menus open and close as before.
 

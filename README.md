@@ -57,7 +57,7 @@ On top of the original it adds what makes it play well on a Mac:
 - **Controllers and keyboard**: any controller macOS knows; the keyboard, with keys you can change.
 - **An installer app** that reads your disc image, builds the game and can rebuild or remove it later, keeping your saves.
 
-Status of 0.2.1, on an M1 Pro with macOS 27 (checked with scripted input and three play tests with a pad; the evidence is in
+Status of 0.2.1, on an M1 Pro with macOS 27 (checked with scripted input and four play tests with a pad; the evidence is in
 [docs/PORTING.md](docs/PORTING.md)):
 
 | Area | Status |
@@ -298,8 +298,8 @@ To back up your progress, copy `saves/`. To remove the game, use **Remove** in t
 - **The 60 fps tweak changes the game**: every step is half as long and the cars take about 3 to 6 % longer to reach 60
   and 100 km/h, so lap times and races can come out a little different. It is off by default. The default (30 fps) is the Xbox's own.
   **There is no 120 fps**: the game would run at double speed.
-- **Played by one person on one Mac.** Three play tests with a pad (2026-12-16 and 17: Quick Race, Career races, free
-  roam across the city, shops, garage) found no open glitch. One track (Resort Loop, Quick Race circuit) and one car carry
+- **Played by one person on one Mac.** Four play tests with a pad (2026-12-16, 17 and 19: Quick Race, Career races, free
+  roam across the city, shops, garage, the 0.2.1 settings menu and sound) found no open glitch. One track (Resort Loop, Quick Race circuit) and one car carry
   the step-by-step proofs.
 - **No Vibration row**: this runtime has no way to scale the controller's rumble. Vibration with a real pad was not checked
   on 0.2.0.
@@ -333,8 +333,6 @@ To back up your progress, copy `saves/`. To remove the game, use **Remove** in t
 - **Xbox Live:** the port is offline (the console reports no network link). Xbox Live, Yes, Create New Account, OK closes
   the game, where the Xbox would leave it for the dashboard: the game shuts itself down before it asks, so it cannot go
   back to its menus.
-- **Sound after the 0.2.1 changes** (Hermite resampler, volume ramps, limiter) was measured (levels, clipping) but not yet
-  heard in a play test.
 - **Only the USA Xbox disc.**
 - **Licences:** see [License](#license). Parts of the runtime from nfsu1-sw and nfsu2-ios have no license upstream.
 
