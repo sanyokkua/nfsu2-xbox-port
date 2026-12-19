@@ -788,9 +788,10 @@ void act(Act a) {
   switch (a) {
     // The three zones (sections, a section's rows, the Exit Game / Close Menu bar): LB jumps to the sections, RB to the
     // bar on Close Menu, Back goes one zone up (rows and bar to the sections, the sections close the menu).
-    case ACT_PREV: c.zone = ZONE_SECTIONS; break;
-    case ACT_NEXT: c.zone = ZONE_BAR; c.bar = 1; break;
-    case ACT_BACK: if (c.zone == ZONE_SECTIONS) menu_close(); else c.zone = ZONE_SECTIONS; break;
+    // A zone change latches a held direction, so it does not repeat on into the new zone.
+    case ACT_PREV: c.zone = ZONE_SECTIONS; hold_latch(); break;
+    case ACT_NEXT: c.zone = ZONE_BAR; c.bar = 1; hold_latch(); break;
+    case ACT_BACK: if (c.zone == ZONE_SECTIONS) menu_close(); else { c.zone = ZONE_SECTIONS; hold_latch(); } break;
     case ACT_UP: move(-1); break;
     case ACT_DOWN: move(1); break;
     case ACT_LEFT: change(-1); break;

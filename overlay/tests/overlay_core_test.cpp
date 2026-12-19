@@ -450,6 +450,15 @@ static void test_zone_change_hold() {
   d.clear(); draw_menu(d, 1280, 720); CHECK(!core().hits.empty());
   post_key("Down", true, 0); drain(4000); post_key("Down", false, 0); drain(4010);
   CHECK(core().sec != OV_GRAPHICS && core().hits.empty());   // a section change drops the old rows' targets
+
+  // Back (or LB/RB) while a direction is held: the held Right must not repeat on into the rows Back just left.
+  fresh();
+  open_rows(); core().sec = OV_GRAPHICS; core().item = 0;
+  post_key("Right", true, 0); drain(5000);
+  post_key("Escape", true, 0); drain(5010); post_key("Escape", false, 0); drain(5020);
+  CHECK(core().open && core().zone == ZONE_SECTIONS);
+  drain(7000); CHECK(core().zone == ZONE_SECTIONS);      // still held 2 s later: no repeat
+  post_key("Right", false, 0); drain(7010);
 }
 
 static void test_exit_modal() {
