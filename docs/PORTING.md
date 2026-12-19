@@ -1150,7 +1150,7 @@ README and the settings audit carry these figures, marked as play-test figures, 
 
 ## 35. Backport from the FlatOut port (2026-12-19, 0.2.1)
 
-Shared fixes from `flatout-xbox-port` (branch `stage1/engine`, imported NFSU 0.2.0's engine at `b689626`), one commit
+Shared fixes from [flatout-xbox-port](https://github.com/sanyokkua/flatout-xbox-port) (0.1.0, which imported NFSU 0.2.0's engine at `b689626`), one commit
 each on `backport/flatout-fixes`, every commit message naming its FlatOut hash. NFSU2 keeps its `NFSU2_*` names (the
 FlatOut env-name refactor `58b63aa` is not taken) and its own flag-join code from 0.2.0 (section 32): FlatOut's `b2aa91e`
 is a port of it; its `fcmov` part was taken. Its marker for joins of different widths (`__cmp_any_width`) answers every

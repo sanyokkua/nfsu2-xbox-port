@@ -2,7 +2,7 @@
 
 ## 0.2.1 (2026-12-19)
 
-Shared fixes from the FlatOut Xbox port (`flatout-xbox-port`, branch `stage1/engine`): the lifter, the guest kernel, the
+Shared fixes from the FlatOut Xbox port ([flatout-xbox-port](https://github.com/sanyokkua/flatout-xbox-port) 0.1.0): the lifter, the guest kernel, the
 renderer, the sound and the settings menu. Races come out exactly as in 0.2.0 (step logs identical, see Technical). Update
 with the installer's **Rebuild**; saves and settings stay.
 
