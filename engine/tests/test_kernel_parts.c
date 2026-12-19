@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: MIT
 /* Unit tests for the pure parts of the guest kernel: the timer table and its
- * signal ordering (ktimer_table.h), the vblank hold (vblank_hold.h), the
+ * signal ordering (ktimer_table.h), the vblank hold (vblank_hold.h), the video
+ * overlay registers (pvideo.h), the
  * contiguous arena (contig_arena.c) and the device bus (xbox_devbus.c).
  * Plain C; exit code 0 = pass. */
 #include "kernel.h"
 #include "xbox_memory_layout.h"
 #include "ktimer_table.h"
 #include "vblank_hold.h"
+#include "pvideo.h"
 #include "contig_arena.h"
 #include "guest_vmem.h"
 
@@ -260,11 +262,62 @@ static void test_ext_vma_switch(void)
     unsetenv("RECOMP_EXT_VMA");
 }
 
+/* ---- video overlay: stop ---- */
+
+static void test_pvideo_stop(void)
+{
+    static uint32_t regs[0x9000 / 4];
+
+    /* Showing: D3D writes STOP 0, then BUFFER 1. Nothing to acknowledge. */
+    regs[PVIDEO_STOP / 4] = 0;
+    regs[PVIDEO_BUFFER / 4] = 1;
+    pvideo_ack(regs);
+    CHECK(regs[PVIDEO_BUFFER / 4] == 1);
+    CHECK(pvideo_showing(regs));
+
+    /* EnableOverlay: STOP 1, then it spins until BUFFER reads 0. */
+    regs[PVIDEO_STOP / 4] = 1;
+    pvideo_ack(regs);
+    CHECK(regs[PVIDEO_BUFFER / 4] == 0);
+    CHECK(!pvideo_showing(regs));
+    CHECK(regs[PVIDEO_STOP / 4] == 1);            /* STOP stays as written */
+
+    regs[PVIDEO_STOP / 4] = 0;                    /* the next UpdateOverlay */
+    regs[PVIDEO_BUFFER / 4] = 1;
+    pvideo_ack(regs);
+    CHECK(pvideo_showing(regs));
+}
+
+/* ---- video overlay: YUV 4:2:2 to BGRA ---- */
+
+static int near(int a, int b) { return a - b <= 2 && b - a <= 2; }
+
+static void test_pvideo_convert(void)
+{
+    /* Two pixels each: black, white, red, in both byte orders. */
+    const uint8_t yuy2[12] = { 16, 128, 16, 128,   235, 128, 235, 128,   81, 90, 81, 240 };
+    const uint8_t uyvy[12] = { 128, 16, 128, 16,   128, 235, 128, 235,   90, 81, 240, 81 };
+    uint8_t out[6 * 4];
+
+    pvideo_row_to_bgra(yuy2, out, 6, PVIDEO_YUY2);
+    CHECK(out[0] == 0 && out[1] == 0 && out[2] == 0 && out[3] == 255);           /* black */
+    CHECK(out[8] == 255 && out[9] == 255 && out[10] == 255);                     /* white */
+    CHECK(near(out[16], 0) && near(out[17], 0) && near(out[18], 255));           /* red: B, G, R */
+    CHECK(near(out[20], 0) && near(out[21], 0) && near(out[22], 255));
+    memset(out, 0x55, sizeof out);
+    pvideo_row_to_bgra(uyvy, out, 6, PVIDEO_UYVY);
+    CHECK(out[4] == 0 && out[5] == 0 && out[6] == 0 && out[7] == 255);
+    CHECK(out[12] == 255 && out[13] == 255 && out[14] == 255);
+    CHECK(near(out[18], 255) && near(out[16], 0));
+}
+
 int main(void)
 {
     test_timer_table();
     test_timer_signal_order();
     test_vblank_hold();
+    test_pvideo_stop();
+    test_pvideo_convert();
     test_arena();
     test_devbus();
     test_ext_vma_switch();

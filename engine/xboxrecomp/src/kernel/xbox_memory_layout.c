@@ -17,6 +17,7 @@
 #include "guest_vmem.h"
 #include "contig_arena.h"
 #include "vblank_hold.h"
+#include "pvideo.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1077,9 +1078,42 @@ void xbox_Nv2aHoldInterrupts(int on)
  * pending); the vblank hold keeps PMC bit 24 and PCRTC bit 0. Never the whole
  * of PMC_INTR: D3D's vblank DPC acknowledges PCRTC and spins until bit 24
  * drops. */
+/* Set by the renderer; called by the register thread on every pass, on the
+ * thread that runs the pushbuffer executor and so the renderer. */
+void (*nv2a_idle_hook)(volatile uint32_t *regs);
+
+/* RECOMP_PVIDEO_TRACE=1: the overlay registers each time they change (first 40 changes). */
+static void pvideo_trace(const volatile uint32_t *regs)
+{
+    static int on = -1, said;
+    static uint32_t last[8];
+    static const uint32_t offs[8] = { PVIDEO_BUFFER, PVIDEO_OFFSET, PVIDEO_SIZE_IN, PVIDEO_DS_DX,
+                                      PVIDEO_POINT_OUT, PVIDEO_SIZE_OUT, PVIDEO_FORMAT, PVIDEO_COLOR_KEY };
+    uint32_t now[8];
+    int i, changed = 0;
+
+    if (on < 0) { const char *e = getenv("RECOMP_PVIDEO_TRACE"); on = e && *e == '1'; }
+    if (!on || said >= 40)
+        return;
+    for (i = 0; i < 8; i++) {
+        now[i] = PVIDEO_REG(regs, offs[i]);
+        changed |= now[i] != last[i];
+    }
+    if (!changed)
+        return;
+    memcpy(last, now, sizeof last);
+    said++;
+    fprintf(stderr, "  [PVIDEO] buffer %X offset %08X (base %08X) in %08X dsdx %08X dtdy %08X out %08X+%08X "
+            "format %08X key %08X\n", now[0], now[1], PVIDEO_REG(regs, PVIDEO_BASE), now[2], now[3],
+            PVIDEO_REG(regs, PVIDEO_DT_DY), now[4], now[5], now[6], now[7]);
+}
+
 static void nv2a_ack_pass(volatile uint32_t *regs)
 {
     int held, vblank;
+
+    pvideo_ack(regs);       /* an overlay stop clears BUFFER, as the hardware does */
+    pvideo_trace(regs);
 
     ack_guard_enter();
     held = s_intr_hold > 0;
@@ -1223,6 +1257,8 @@ static DWORD WINAPI nv2a_ack_thread(LPVOID param)
         counter_mirrors_tick();
         frame_counters_tick();
         framebuffer_probe_tick();
+        if (nv2a_idle_hook)      /* the renderer: a movie on the video overlay with no flips */
+            nv2a_idle_hook(regs);
 
         /* Which framebuffer the display would be scanning out.
          *
