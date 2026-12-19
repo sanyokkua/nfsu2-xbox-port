@@ -1160,7 +1160,7 @@ condition; a new test (`test_test_join_of_different_widths_answers_zero_and_sign
 comiss NaN, `fbf52d5` lock xadd flags, `f801b16` jump table slot 0, `d6d8288` push ecx prologue, `46c9dfb` lone int3,
 `378d402` mov edi,edi before a switch table, `4a4b84a` ZF join, `29a746b`/`b890930` fprem, fprem1, fxtract, fscale,
 `ad9566d` KPCR Irql/DpcRoutineActive per thread, `1a68e60` two never-taken joins). Each FlatOut test failed on master's
-lifter and passes now (37 new lifter tests; 554 lifter tests pass, the 11 failures of a stale compiled harness are the same
+lifter and passes now (37 new lifter tests; 620 lifter and tool tests pass, the 11 failures of a stale compiled harness are the same
 before and after, and in FlatOut).
 - Relift: 19,839 functions (19,941), 229 flag-join warnings (231), stub check 5 stubs, 0 real code. Of the 106 starts
   gone, about 100 were `ret; mov edi, edi` padding before a switch table, whose table bytes had been decoded as a function;
