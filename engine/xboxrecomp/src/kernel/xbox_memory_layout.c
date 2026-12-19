@@ -1257,8 +1257,11 @@ static DWORD WINAPI nv2a_ack_thread(LPVOID param)
         counter_mirrors_tick();
         frame_counters_tick();
         framebuffer_probe_tick();
-        if (nv2a_idle_hook)      /* the renderer: a movie on the video overlay with no flips */
-            nv2a_idle_hook(regs);
+        {                        /* the renderer: a movie on the video overlay with no flips */
+            void (*idle)(volatile uint32_t *) = __atomic_load_n(&nv2a_idle_hook, __ATOMIC_ACQUIRE);
+            if (idle)
+                idle(regs);
+        }
 
         /* Which framebuffer the display would be scanning out.
          *

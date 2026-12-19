@@ -35,7 +35,11 @@
 /* Set by the renderer; the register thread calls it on every pass (xbox_memory_layout.c). */
 extern void (*nv2a_idle_hook)(volatile uint32_t *regs);
 
-/* The register thread, each pass: a stop clears BUFFER, as the hardware does. */
+/* The register thread, each pass: a stop clears BUFFER, as the hardware does.
+ * Open: STOP is polled, so a stop followed at once by a new UpdateOverlay
+ * (STOP 0, BUFFER 1) between the two reads here loses that one frame's
+ * BUFFER bit; D3D updates the overlay every movie frame, so the next one
+ * shows it. */
 static inline void pvideo_ack(volatile uint32_t *regs)
 {
     if (PVIDEO_REG(regs, PVIDEO_STOP) & 1u)

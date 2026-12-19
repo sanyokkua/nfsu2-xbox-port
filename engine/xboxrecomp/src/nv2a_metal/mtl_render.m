@@ -3159,8 +3159,11 @@ static struct {
     uint8_t *rows;                    /* the last converted frame, BGRA */
     uint32_t w, h;
     double last_ms;
-    int said_key, said_in;
+    int was_showing;                  /* shown at the last overlay tick */
+    int said_key, said_in, said_fmt, said_span;
 } Ov;
+
+#define PVIDEO_RAM_BYTES 0x04000000u  /* 64 MB: the retail console's RAM */
 
 /* Convert the overlay surface into this frame slot's texture; 0 if there is nothing to show. */
 static int overlay_upload(void)
@@ -3173,12 +3176,24 @@ static int overlay_upload(void)
     if (!r || !pvideo_showing(r))
         return 0;
     in = PVIDEO_REG(r, PVIDEO_SIZE_IN);
-    w = in & 0x7FFu;
+    w = in & 0x7FEu;                                 /* 4:2:2: whole pixel pairs */
     h = (in >> 16) & 0x7FFu;
     fmt = PVIDEO_REG(r, PVIDEO_FORMAT);
     pitch = fmt & 0x1FFFu;
     if (w < 2 || !h || pitch < w * 2)
         return 0;
+    if (((fmt >> 16) & 3u) != 1u) {                 /* 1: LE_CR8YB8CB8YA8 (YUY2), the one D3D uses */
+        if (!Ov.said_fmt++)
+            SAY("video overlay: colour format %u not handled\n", (fmt >> 16) & 3u);
+        return 0;
+    }
+    /* The surface is a physical address; the contiguous window at 0x80000000 is that view. */
+    phys = (PVIDEO_REG(r, PVIDEO_BASE) + PVIDEO_REG(r, PVIDEO_OFFSET)) & 0x0FFFFFFFu;
+    if ((uint64_t)phys + (uint64_t)(h - 1) * pitch + (uint64_t)w * 2 > PVIDEO_RAM_BYTES) {
+        if (!Ov.said_span++)
+            SAY("video overlay: surface %08X (%ux%u, pitch %u) runs past RAM; not shown\n", phys, w, h, pitch);
+        return 0;
+    }
     if (w != Ov.w || h != Ov.h || !Ov.rows) {
         free(Ov.rows);
         Ov.rows = malloc((size_t)w * h * 4);
@@ -3194,12 +3209,9 @@ static int overlay_upload(void)
             PVIDEO_REG(r, PVIDEO_COLOR_KEY));
     if (PVIDEO_REG(r, PVIDEO_POINT_IN) && !Ov.said_in++)
         SAY("video overlay: source origin %08X ignored\n", PVIDEO_REG(r, PVIDEO_POINT_IN));
-    /* The surface is a physical address; the contiguous window at 0x80000000 is that view. */
-    phys = (PVIDEO_REG(r, PVIDEO_BASE) + PVIDEO_REG(r, PVIDEO_OFFSET)) & 0x0FFFFFFFu;
     src = guest_ptr(0x80000000u | phys);
     for (y = 0; y < h; y++)
-        pvideo_row_to_bgra(src + (size_t)y * pitch, Ov.rows + (size_t)y * w * 4, w,
-                           (fmt >> 16) & 1u ? PVIDEO_YUY2 : PVIDEO_UYVY);
+        pvideo_row_to_bgra(src + (size_t)y * pitch, Ov.rows + (size_t)y * w * 4, w, PVIDEO_YUY2);
     tex = Ov.tex[R.cur];
     if (!tex) {
         MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
@@ -3215,7 +3227,7 @@ static int overlay_upload(void)
 }
 
 /* Draw the overlay over the picture: `area` is where the title's frame of frame_w x frame_h is shown. */
-static void overlay_draw(id<MTLTexture> dst, MTLViewport area, double frame_w, double frame_h)
+static int overlay_draw(id<MTLTexture> dst, MTLViewport area, double frame_w, double frame_h)
 {
     volatile uint32_t *r = Ov.regs;
     uint32_t pt, sz;
@@ -3224,16 +3236,16 @@ static void overlay_draw(id<MTLTexture> dst, MTLViewport area, double frame_w, d
     MTLViewport at;
 
     if (!overlay_upload())
-        return;
+        return 0;
     pt = PVIDEO_REG(r, PVIDEO_POINT_OUT);
     sz = PVIDEO_REG(r, PVIDEO_SIZE_OUT);
     ow = sz & 0xFFFu;
     oh = (sz >> 16) & 0xFFFu;
     if (ow < 1 || oh < 1 || frame_w < 1 || frame_h < 1)
-        return;
+        return 0;
     /* DS_DX / DT_DY: source pixels per screen pixel, 12.20 fixed point */
-    used_w = ow * PVIDEO_REG(r, PVIDEO_DS_DX) / 1048576.0;
-    used_h = oh * PVIDEO_REG(r, PVIDEO_DT_DY) / 1048576.0;
+    used_w = round((ow - 1) * PVIDEO_REG(r, PVIDEO_DS_DX) / 1048576.0) + 1;   /* last pixel sampled, plus one */
+    used_h = round((oh - 1) * PVIDEO_REG(r, PVIDEO_DT_DY) / 1048576.0) + 1;
     uv[0] = 0;
     uv[1] = 0;
     uv[2] = (float)fmin(1.0, used_w / Ov.w);
@@ -3243,20 +3255,23 @@ static void overlay_draw(id<MTLTexture> dst, MTLViewport area, double frame_w, d
     at = (MTLViewport){ area.originX + (pt & 0xFFFu) * sx, area.originY + ((pt >> 16) & 0xFFFu) * sy, ow * sx, oh * sy,
                         0, 1 };
     textured_quad(Ov.tex[R.cur], dst, 0, uv, at, 0, QUAD_PRESENT);
+    return 1;
 }
 
-static void present(void)
+/* Present the shown picture (and the video overlay over it). 0: no drawable; 1: presented; 2: with the overlay. */
+static int present(void)
 {
+    int shown = 1;
     id<CAMetalDrawable> drawable;
     CGSize size;
     double win_w, win_h, refresh, target = 0.0;
     nv2a_mtl_host_gate();
     size = R.layer.drawableSize;
     if (size.width < 1 || size.height < 1)
-        return;
+        return 0;
     drawable = [R.layer nextDrawable];
     if (!drawable)
-        return;
+        return 0;
     win_w = size.width;
     win_h = size.height;
     close_render();
@@ -3269,12 +3284,12 @@ static void present(void)
             pic_w = pic_h * xbox_video_aspect();     /* the whole picture, at its shape: never cut */
         nv2a_post_present_area(win_w, win_h, pic_w, pic_h, &area.originX, &area.originY, &area.width, &area.height);
         textured_quad(t->tex, drawable.texture, 0, kWholeUV, area, 1, QUAD_PRESENT);
-        overlay_draw(drawable.texture, area, pic_w, pic_h);
+        shown += overlay_draw(drawable.texture, area, pic_w, pic_h);
     } else {
         MTLViewport area = { 0, 0, 0, 0, 0, 1 };
         textured_quad(nil, drawable.texture, 0, NULL, (MTLViewport){ 0 }, 1, QUAD_PLAIN);
         nv2a_post_present_area(win_w, win_h, 640, 480, &area.originX, &area.originY, &area.width, &area.height);
-        overlay_draw(drawable.texture, area, 640, 480);
+        shown += overlay_draw(drawable.texture, area, 640, 480);
     }
     nv2a_post_fps_counter(R.cb, drawable.texture);
     if (nv2a_mtl_overlay_hook)
@@ -3312,6 +3327,7 @@ static void present(void)
         [R.cb presentDrawable:drawable afterMinimumDuration:nv2a_post_pace_hold()];
     else
         [R.cb presentDrawable:drawable];
+    return shown;
 }
 
 static void print_notes(void)
@@ -3516,23 +3532,32 @@ static void flip(void)
 static void overlay_tick(volatile uint32_t *regs)
 {
     double now;
-    char stem[600];
+    int showing, shown;
+    char stem[600] = "";
 
     Ov.regs = regs;
-    if (R.headless || R.state != 1 || !pvideo_showing(regs))
+    showing = pvideo_showing(regs);
+    if (R.headless || (!showing && !Ov.was_showing))
         return;
     now = now_ms();
+    /* The title flips: present() draws the overlay with its frames. */
     if (now - R.prev_flip_ms < 100.0 || now - Ov.last_ms < 1000.0 / 60.0)
         return;
+    if (!ensure_ready())
+        return;
+    Ov.was_showing = showing;           /* stopped: present once more, the picture without it */
     Ov.last_ms = now;
     @autoreleasepool {
+        release_held();
         close_render();
         close_blit();
-        present();
-        pthread_mutex_lock(&g_shot_lock);       /* a shot asked for now is the movie frame on screen */
-        snprintf(stem, sizeof stem, "%s", g_shot_stem);
-        g_shot_stem[0] = 0;
-        pthread_mutex_unlock(&g_shot_lock);
+        shown = present();
+        if (shown == 2) {                    /* a shot asked for now is the movie frame on screen */
+            pthread_mutex_lock(&g_shot_lock);
+            snprintf(stem, sizeof stem, "%s", g_shot_stem);
+            g_shot_stem[0] = 0;
+            pthread_mutex_unlock(&g_shot_lock);
+        }
         if (stem[0] && Ov.rows) {
             char path[700];
             snprintf(path, sizeof path, "%s.bmp", stem);
@@ -3561,7 +3586,7 @@ static const Nv2aBackend kMetalBackend = { clear, draw_cpu_unused, flip, draw_ra
 void nv2a_mtl_install(void)
 {
     nv2a_backend_register(&kMetalBackend);
-    nv2a_idle_hook = overlay_tick;
+    __atomic_store_n(&nv2a_idle_hook, overlay_tick, __ATOMIC_RELEASE);
     fprintf(stderr, "[BOOT] NV2A Metal renderer registered\n");
 }
 
