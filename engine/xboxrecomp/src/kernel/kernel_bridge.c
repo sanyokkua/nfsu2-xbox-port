@@ -1438,7 +1438,8 @@ static void bridge_HalReturnToFirmware(void)
          * cannot go on after a refusal (NFSU2's account sign-up). */
         const char *dl = getenv("RECOMP_DASHBOARD_LAUNCH");
         if (dl && !strcmp(dl, "exit")) {
-            if (page)
+            if (launch_policy(routine, page != 0, page ? BRIDGE_MEM32(page) : 0,
+                              page ? BRIDGE_MEM32(page + 1024) : 0) == LAUNCH_REFUSE)
                 fprintf(stderr, "  [KERNEL] HalReturnToFirmware: dashboard page %u"
                                 " asked; RECOMP_DASHBOARD_LAUNCH=exit, the title exits\n",
                         BRIDGE_MEM32(page + 1024));
