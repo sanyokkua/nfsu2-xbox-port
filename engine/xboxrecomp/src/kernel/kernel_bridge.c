@@ -1439,10 +1439,13 @@ static void bridge_HalReturnToFirmware(void)
                             " refused (no dashboard, offline); back to the title\n",
                     BRIDGE_MEM32(page + 1024));
             fflush(stderr);
-            /* Blank the page: the title's XGetLaunchInfo hands back a page
-             * whose title id is its own, and this request never happened. The
-             * launcher reuses the page next time, so it stays allocated. */
+            /* Blank the page and mark it as holding no launch data: the
+             * title's XGetLaunchInfo then answers as at boot, and this request
+             * never happened. A zeroed type alone reads as LDT_TITLE (0) with
+             * 3 KB of zero data (NFSU2's reader takes 0xFFFFFFFF as "none").
+             * The launcher reuses the page next time, so it stays allocated. */
             memset((uint8_t *)g_xbox_mem_offset + page, 0, 0x1000);
+            BRIDGE_MEM32(page) = 0xFFFFFFFFu;
             g_eax = 0xC0000001u; /* STATUS_UNSUCCESSFUL */
             return;
         }
