@@ -459,6 +459,11 @@ static void test_zone_change_hold() {
   CHECK(core().open && core().zone == ZONE_SECTIONS);
   drain(7000); CHECK(core().zone == ZONE_SECTIONS);      // still held 2 s later: no repeat
   post_key("Right", false, 0); drain(7010);
+  // LB in the sections changes no zone: a held Down goes on repeating.
+  post_key("Down", true, 0); drain(8000); int sec = core().sec;
+  post_key("Q", true, 0); drain(8010); post_key("Q", false, 0); drain(8020);
+  drain(8500); CHECK(core().zone == ZONE_SECTIONS && core().sec != sec);
+  post_key("Down", false, 0); drain(8510);
 }
 
 static void test_exit_modal() {
