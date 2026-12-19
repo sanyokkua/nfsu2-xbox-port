@@ -199,6 +199,10 @@ void hold_stop(const std::string &src) {
   if (C().hold_act != ACT_NONE && (src.empty() || C().hold_src == src)) { C().hold_act = ACT_NONE; C().hold_src.clear(); }
 }
 
+// The held direction stays held, but repeats no more until it is released (a zone change must not run on into the
+// new zone: a held Right that opens a section would go on to change its first setting).
+void hold_latch() { if (C().hold_act != ACT_NONE) C().hold_next = 1e300; }
+
 void hold_start(Act a, const std::string &src) {
   Core &c = C();
   if (c.hold_act == a && c.hold_src == src) return;
@@ -223,6 +227,7 @@ void go_section(int d) {
   int at = (int)(std::find(v.begin(), v.end(), c.sec) - v.begin());
   c.sec = v[((at + d) % (int)v.size() + (int)v.size()) % (int)v.size()];
   c.item = 0; c.mapi = 0; c.scroll = 0; c.follow = true;
+  c.hits.clear();                                           // the rows on screen are the old section's until the next draw
 }
 
 void move(int d) {
@@ -240,11 +245,14 @@ void move(int d) {
 void change(int d) {
   Core &c = C();
   if (c.zone == ZONE_BAR) { c.bar = d < 0 ? 0 : 1; return; }
-  if (c.zone == ZONE_SECTIONS) { if (d > 0) { c.zone = ZONE_ROWS; c.item = 0; c.mapi = 0; } return; }
+  if (c.zone == ZONE_SECTIONS) {                            // Right goes in; a held Right must not go on to change a value
+    if (d > 0) { c.zone = ZONE_ROWS; c.item = 0; c.mapi = 0; hold_latch(); }
+    return;
+  }
   std::vector<Item> list = items(c.sec);
   if (c.item < 0 || c.item >= (int)list.size()) return;
   Item it = list[c.item];
-  if (it.pad || row_n(it.row) <= 0) { if (d < 0) c.zone = ZONE_SECTIONS; return; }   // nothing to change: Left leaves
+  if (it.pad || row_n(it.row) <= 0) { if (d < 0) { c.zone = ZONE_SECTIONS; hold_latch(); } return; }   // nothing to change: Left leaves
   set_value(it.row, row_value(it.row) + d, true);
 }
 

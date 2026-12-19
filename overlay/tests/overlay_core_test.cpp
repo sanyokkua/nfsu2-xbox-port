@@ -430,6 +430,28 @@ static void test_key_repeat() {
   drain(3490); CHECK(core().item == 5);
 }
 
+// A held Right that opens a section (from the sections column) must not run on into changing its first setting; a
+// held Down from the sections must not leave the old section's mouse targets live.
+static void test_zone_change_hold() {
+  fresh();
+  menu_open(); core().sec = OV_GRAPHICS; CHECK(core().zone == ZONE_SECTIONS);
+  const OverlayRow *first = items(OV_GRAPHICS)[0].row;
+  int before = row_value(first);
+  post_key("Right", true, 0); drain(1000);
+  CHECK(core().zone == ZONE_ROWS && core().item == 0);
+  drain(3000); CHECK(row_value(first) == before);         // held for 2 s: no repeat into the row
+  post_key("Right", false, 0); drain(3010);
+  post_key("Right", true, 0); drain(3020); CHECK(row_value(first) != before);   // a new press changes it
+  post_key("Right", false, 0); drain(3030);
+
+  fresh();
+  RecordingDraw d;
+  menu_open(); core().zone = ZONE_SECTIONS; core().sec = OV_GRAPHICS;
+  d.clear(); draw_menu(d, 1280, 720); CHECK(!core().hits.empty());
+  post_key("Down", true, 0); drain(4000); post_key("Down", false, 0); drain(4010);
+  CHECK(core().sec != OV_GRAPHICS && core().hits.empty());   // a section change drops the old rows' targets
+}
+
 static void test_exit_modal() {
   fresh();
   open_rows();
@@ -983,6 +1005,7 @@ int main() {
   test_input_block();
   test_open_keys_and_combo();
   test_key_repeat();
+  test_zone_change_hold();
   test_exit_modal();
   test_test_mode();
   test_jobs();
