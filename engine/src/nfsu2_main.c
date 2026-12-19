@@ -156,6 +156,10 @@ int nfsu2_game_main(void)
     static const char *const defaults[][2] = {
         { "RECOMP_VBLANK", "1" }, { "RECOMP_AC97_READY", "plain" }, { "RECOMP_USB", "1" }, { "RECOMP_PB_EXEC", "1" },
         { "RECOMP_EXT_VMA", "1" },   /* guest address space above physical RAM, always on for this game */
+        /* The Xbox Live account sign-up stops the game's workers and frees its buffers before it asks the dashboard
+         * for its page: refused and back in the title, the game calls freed objects and crashes (2026-12-19). The app
+         * exits there, as the Xbox leaves the game for the dashboard. */
+        { "RECOMP_DASHBOARD_LAUNCH", "exit" },
     };
     const char *dir = nfsu2_game_dir();
     char path[1024];

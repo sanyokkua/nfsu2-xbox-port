@@ -1432,8 +1432,17 @@ static void bridge_HalReturnToFirmware(void)
          * request for one of the dashboard's own pages (an Xbox Live account,
          * network set-up, memory, settings) returns to the title with a
          * failure, as a launch that could not be done; XLaunchNewImage passes
-         * it on and the title stays where it was. Quitting still exits. */
-        if (launch_policy(routine, page != 0, page ? BRIDGE_MEM32(page) : 0,
+         * it on and the title stays where it was. Quitting still exits.
+         * RECOMP_DASHBOARD_LAUNCH=exit keeps the old way (every request
+         * exits), for a title that shuts itself down before it asks and
+         * cannot go on after a refusal (NFSU2's account sign-up). */
+        const char *dl = getenv("RECOMP_DASHBOARD_LAUNCH");
+        if (dl && !strcmp(dl, "exit")) {
+            if (page)
+                fprintf(stderr, "  [KERNEL] HalReturnToFirmware: dashboard page %u"
+                                " asked; RECOMP_DASHBOARD_LAUNCH=exit, the title exits\n",
+                        BRIDGE_MEM32(page + 1024));
+        } else if (launch_policy(routine, page != 0, page ? BRIDGE_MEM32(page) : 0,
                           page ? BRIDGE_MEM32(page + 1024) : 0) == LAUNCH_REFUSE) {
             fprintf(stderr, "  [KERNEL] HalReturnToFirmware: dashboard page %u"
                             " refused (no dashboard, offline); back to the title\n",
