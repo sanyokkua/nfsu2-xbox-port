@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 /* Unit tests for guest_sched.c: the guest ticket lock, the dispatch lock,
- * kernel depth, the guest thread table and deferred thread start.
+ * kernel depth, the guest thread table, thread objects and deferred thread start.
  * Plain C; exit code 0 = pass. */
 #include "kernel.h"
 
@@ -276,6 +276,51 @@ static void test_deferred_start(void)
     CloseHandle(t);
 }
 
+/* ---- thread objects: what ObReferenceObjectByHandle hands out ---- */
+
+static DWORD WINAPI object_worker(LPVOID p)
+{
+    (void)p;
+    while (!s_go)
+        Sleep(1);
+    xbox_guest_thread_forget();
+    return 0;
+}
+
+static void test_thread_objects(void)
+{
+    HANDLE t = CreateThread(NULL, 0, object_worker, NULL, CREATE_SUSPENDED, NULL);
+    DWORD tid = GetThreadId(t);
+    HANDLE h;
+
+    s_go = 0;
+    CHECK(xbox_thread_object_of_tid(tid) == 0);
+    xbox_guest_thread_register(0x00053000u, t);
+    xbox_thread_object_set(tid, 0x00071000u);
+    CHECK(xbox_thread_object_of_tid(tid) == 0x00071000u);
+    /* The priority calls are given the object and must still reach the thread. */
+    h = xbox_guest_thread_open(0x00071000u);
+    CHECK(h != NULL && GetThreadId(h) == tid);
+    if (h)
+        CloseHandle(h);
+    h = xbox_guest_thread_open(0x00053000u);      /* and the TIB still does too */
+    CHECK(h != NULL);
+    if (h)
+        CloseHandle(h);
+
+    ResumeThread(t);
+    s_go = 1;
+    WaitForSingleObject(t, INFINITE);
+    /* GetExitCodeThread asks after the thread is gone: the object outlives it. */
+    CHECK(xbox_thread_object_of_tid(tid) == 0x00071000u);
+    CHECK(xbox_guest_thread_open(0x00071000u) == NULL);
+    CloseHandle(t);
+
+    xbox_thread_object_set(tid, 0x00072000u);     /* set again: replaced, not added */
+    CHECK(xbox_thread_object_of_tid(tid) == 0x00072000u);
+    CHECK(xbox_thread_object_of_tid(0) == 0);
+}
+
 int main(void)
 {
     CHECK(guest_lock_enabled());
@@ -285,6 +330,7 @@ int main(void)
     test_dispatch();
     test_exit_while_raised();
     test_thread_table();
+    test_thread_objects();
     test_deferred_start();
     if (failures) {
         fprintf(stderr, "guest_sched: %d failure(s)\n", failures);
