@@ -229,14 +229,10 @@ void move(int d) {
   Core &c = C();
   if (c.zone == ZONE_SECTIONS) return go_section(d);
   std::vector<Item> it = items(c.sec);
-  if (c.zone == ZONE_BAR) {
-    if (d < 0) { c.zone = ZONE_ROWS; c.item = (int)it.size() - 1; c.mapi = std::max(0, c.ncontrols - 1); }
-    return;
-  }
+  if (c.zone == ZONE_BAR) return;                           // the bar is its own zone: Left/Right, or LB for the sections
   if (it[c.item].pad && c.mapi + d >= 0 && c.mapi + d < c.ncontrols) { c.mapi += d; return; }
   int n = c.item + d;
-  if (n < 0) return;
-  if (n >= (int)it.size()) { c.zone = ZONE_BAR; c.bar = 1; return; }
+  if (n < 0 || n >= (int)it.size()) return;
   c.item = n;
   if (it[n].pad) c.mapi = d > 0 ? 0 : std::max(0, c.ncontrols - 1);
 }
@@ -734,13 +730,15 @@ void row_choose(const OverlayRow *r, int choice) { set_value(r, choice, true); }
 const OverlayControl *control_at(int i) { return i >= 0 && i < core().ncontrols ? &core().controls[i] : nullptr; }
 int pad_console() { return core().map.console; }
 
+bool cursor_shown() { return core().open_mirror.load() != 0; }
+
 void menu_open() {
   Core &c = core();
   if (c.open) return;
   c.open = true;
   c.open_mirror = 1;
   c.modal = c.test = c.wait_key = false; c.test_hold_t0 = -1;
-  c.zone = ZONE_ROWS; c.item = 0; c.mapi = 0; c.follow = true;
+  c.zone = ZONE_SECTIONS; c.item = 0; c.mapi = 0; c.follow = true;   // the sections column first; the section it was on
   overlay_host_pause(1);
   build_builtin();                                         // About says whether the game can pause
   fix_focus();
@@ -780,9 +778,11 @@ void act(Act a) {
   if (c.wait_key) { if (a == ACT_BACK) c.wait_key = false; return; }
   fix_focus();
   switch (a) {
-    case ACT_PREV: if (c.zone == ZONE_BAR) c.zone = ZONE_ROWS; go_section(-1); break;
-    case ACT_NEXT: if (c.zone == ZONE_BAR) c.zone = ZONE_ROWS; go_section(1); break;
-    case ACT_BACK: menu_close(); break;
+    // The three zones (sections, a section's rows, the Exit Game / Close Menu bar): LB jumps to the sections, RB to the
+    // bar on Close Menu, Back goes one zone up (rows and bar to the sections, the sections close the menu).
+    case ACT_PREV: c.zone = ZONE_SECTIONS; break;
+    case ACT_NEXT: c.zone = ZONE_BAR; c.bar = 1; break;
+    case ACT_BACK: if (c.zone == ZONE_SECTIONS) menu_close(); else c.zone = ZONE_SECTIONS; break;
     case ACT_UP: move(-1); break;
     case ACT_DOWN: move(1); break;
     case ACT_LEFT: change(-1); break;
