@@ -9,7 +9,7 @@
 [Known issues](#known-issues-and-limits) · [How it works](#how-it-works) · [Build from source](#build-from-source) ·
 [Changelog](CHANGELOG.md)
 
-**Version 0.2.1** (2026-12-19). Experimental, worked on when time allows; **not actively supported**.
+**Version 0.2.2** (2026-12-20). Experimental, worked on when time allows; **not actively supported**.
 
 ## Contents
 
@@ -98,7 +98,7 @@ Taken on an M1 Pro from test runs (a window, Resolution Scale 4x unless the shot
 
 ## Install
 
-1. **Download** `NFS-Underground-2-0.2.1.dmg` from [Releases](https://github.com/sanyokkua/nfsu2-xbox-port/releases/latest),
+1. **Download** `NFS-Underground-2-0.2.2.dmg` from [Releases](https://github.com/sanyokkua/nfsu2-xbox-port/releases/latest),
    open it. **NFS Underground 2 Installer** runs right from the disk image: copying it to Applications is not
    needed. It is not a launcher: once the game is installed you can delete it; open it from the DMG again to update or
    remove the game.
@@ -129,7 +129,7 @@ The app's icon is made from the game's own title image on your disc.
 
 ### Update from 0.1.x
 
-Open the new installer. It finds the earlier install and offers **Rebuild with 0.2.1**; it does not ask for the disc again.
+Open the new installer. It finds the earlier install and offers **Rebuild with 0.2.2**; it does not ask for the disc again.
 
 - **Saves:** 0.1.x kept the game's saves in `game/UDATA` (and `game/TDATA`). The game now keeps them in
   `saves/xboxrecomp/UDATA` and `TDATA`. Rebuild **copies** them there: the old files stay where they were, and a save that is
