@@ -5,12 +5,16 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"; cd "$ROOT"
 export PATH="$ROOT/.venv/bin:/opt/homebrew/bin:$PATH"
-# Lift again when there is no lift yet, or when the lift's register model (its copies of recomp_types.h and recomp_cpu.h)
-# is not the engine's: generated code from another register model does not link against this runtime.
+# Lift again when there is no finished lift (engine/gen/.lift-done is written after a lift that ran to its end: the
+# translator copies the headers before it writes the C, so a stopped lift can hold new headers over old C), or when the
+# lift's register model (its copies of recomp_types.h and recomp_cpu.h) is not the engine's: generated code from another
+# register model does not link against this runtime.
 TPL=engine/xboxrecomp/templates/runtime
-if [[ ! -f engine/gen/recomp_dispatch.c ]] || ! cmp -s engine/gen/recomp_types.h "$TPL/recomp_types.h" ||
-   ! cmp -s engine/gen/recomp_cpu.h "$TPL/recomp_cpu.h"; then
+if [[ ! -f engine/gen/recomp_dispatch.c || ! -f engine/gen/.lift-done ]] ||
+   ! cmp -s engine/gen/recomp_types.h "$TPL/recomp_types.h" || ! cmp -s engine/gen/recomp_cpu.h "$TPL/recomp_cpu.h"; then
+  rm -f engine/gen/.lift-done
   NFSU2_XBE="$ROOT/game/extracted/default.xbe" NFSU2_GEN_DIR="$ROOT/engine/gen" engine/tools/regen.sh
+  touch engine/gen/.lift-done
 fi
 mkdir -p build; python3 tools/stubcheck.py > build/stubcheck.log || { grep -E " (BOUNDARY|code) " build/stubcheck.log; tail -1 build/stubcheck.log; exit 1; }
 cmake -S engine -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release -DNFSU2_GEN_DIR="$ROOT/engine/gen" \
