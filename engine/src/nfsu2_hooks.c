@@ -83,7 +83,6 @@ extern void sub_0012B7E0_gen(void);   /* a list row's destructor (thiscall, flag
 extern volatile uint32_t g_icall_trace[16];
 extern volatile uint32_t g_icall_trace_idx;
 extern volatile uint64_t g_icall_count;
-extern RECOMP_TLS uint32_t g_seh_ebp;
 
 int  xbox_gil_suspend(void);
 void xbox_gil_resume(int depth);
