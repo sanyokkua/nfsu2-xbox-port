@@ -192,6 +192,7 @@ class OkMappingTests(Base):
             self.assertEqual(r["verdict"], "ok")
             self.assertEqual((r["region"], r["edition"]), ("USA (NTSC-U)", "title 4541005a"))
             self.assertEqual(r["message"], "")
+            self.assertEqual(r["game_id"], "nfsu2")   # installer.json games[].id
             r = probe.probe(self.make_folder(fake_xbe()))
             self.assertEqual((r["verdict"], r["kind"]), ("ok", "folder"))
 

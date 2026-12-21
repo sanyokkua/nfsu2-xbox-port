@@ -4,7 +4,8 @@
 # NFS Underground 2 (Xbox): the install script of the porting kit's installer. It ships as kit/bin/install_steps.sh.
 #
 # The installer app runs it with PORT_SOURCE, PORT_APP, PORT_DATA, PORT_SAVES, PORT_LOGS, PORT_KIT, PORT_WORK,
-# PORT_MODE (install|rebuild|reinstall) and PORT_JOBS set, and reads its stdout lines (porting kit,
+# PORT_MODE (install|rebuild|reinstall) and PORT_JOBS set (and PORT_GAME=nfsu2, installer.json's one game), and reads
+# its stdout lines (porting kit,
 # docs/release-and-installer.md section 2.4): STEP, PROGRESS, CREATED, LOG, ERROR, DONE.
 #
 # Rules this script keeps:
@@ -87,10 +88,14 @@ step_disc() {
     return 0
   fi
   # the probe already said ok when the disc was chosen; the player may have swapped the file since
-  local answer verdict message
+  local answer verdict message game
   answer="$(/usr/bin/python3 -IB "$PORT_KIT/bin/probe" "$PORT_SOURCE")" ||
     fail "The disc image could not be read. Check that the file is still there and try again."
   verdict="$(printf '%s' "$answer" | /usr/bin/python3 -IB -c 'import json,sys; print(json.load(sys.stdin)["verdict"])')"
+  game="$(printf '%s' "$answer" | /usr/bin/python3 -IB -c 'import json,sys; print(json.load(sys.stdin).get("game_id", ""))')"
+  if [ -n "${PORT_GAME:-}" ] && [ "$verdict" = ok ] && [ "$game" != "$PORT_GAME" ]; then
+    fail "This disc image now holds another game than the one chosen. Start the installer again and pick your disc image."
+  fi
   if [ "$verdict" != ok ]; then
     message="$(printf '%s' "$answer" | /usr/bin/python3 -IB -c 'import json,sys; print(json.load(sys.stdin).get("message", ""))')"
     fail "${message:-That disc image is not the one this port supports.}"
