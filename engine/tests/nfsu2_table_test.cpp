@@ -17,10 +17,10 @@
 
 using namespace ov;
 
-static int g_opt[8], g_reload, g_volume_set;
+static int g_opt[8], g_opt_sets[8], g_reload, g_volume_set;
 extern "C" {
 int nfsu2_option_get(int which) { return g_opt[which]; }
-void nfsu2_option_set(int which, int choice) { g_opt[which] = choice; }
+void nfsu2_option_set(int which, int choice) { g_opt[which] = choice; g_opt_sets[which]++; }
 void nv2a_mtl_post_reload(void) { g_reload++; }
 void xa2_set_master_volume(float) { g_volume_set++; }
 volatile int nv2a_mtl_fps_overlay, nv2a_mtl_fps_corner, nv2a_mtl_fps_size;
@@ -34,6 +34,7 @@ int nfsu2_picture_get(void);
 void nfsu2_picture_choose(int choice);
 int nfsu2_scale_first_choice(void);
 void nfsu2_scale_first_forget(void);
+void nfsu2_settings_flush(void);
 }
 
 // The display the Resolution Scale row sees (the host's hook; 0 x 0 = unknown, as the core's weak default)
@@ -291,6 +292,38 @@ int main() {
       nfsu2_picture_choose(picture_was);
       first(0, 0);
     }
+  }
+
+  {   // Two starts with nothing changed store nothing (hp1-xbox-port f97a7ed): settings.ini keeps only rows the player
+      // changed, so a quit (nfsu2_settings_flush) writes no row, and the load never sets Resolution Scale (the game
+      // layer would then store scale= in nfsu2x_options.txt): the first-run step follows the display at every start.
+    const std::string ini = settings_path();
+    int nrows = 0;
+    const OverlayRow *all = overlay_game_rows(&nrows);
+    std::remove(ini.c_str());                      // a fresh install: no settings.ini yet
+    for (int start = 0; start < 2; start++) {
+      for (int i = 0; i < nrows; i++)
+        if (all[i].key) unsetenv(all[i].key);      // a fresh process: no variable set by hand
+      g_disp_w = start ? 1280 : 3456; g_disp_h = start ? 720 : 2234;
+      nfsu2_scale_first_forget();
+      const int sets = g_opt_sets[1];
+      core_load();
+      nfsu2_settings_flush();
+      CHECK(g_opt_sets[1] == sets);                // Resolution Scale untouched by the load and the save
+      std::string text;
+      if (FILE *f = std::fopen(ini.c_str(), "r")) {
+        char b[4096];
+        size_t got = std::fread(b, 1, sizeof b, f);
+        text.assign(b, got);
+        std::fclose(f);
+      }
+      CHECK(text.find('=') == std::string::npos);  // no row stored (at most the title line)
+      if (text.find('=') != std::string::npos) std::fprintf(stderr, "settings.ini after start %d:\n%s", start, text.c_str());
+      CHECK(text.find("SCALE") == std::string::npos && text.find("scale") == std::string::npos);
+    }
+    CHECK(find("Resolution Scale")->def == nfsu2_scale_first_choice());   // the 720p display's step
+    g_disp_w = g_disp_h = 0;
+    nfsu2_scale_first_forget();
   }
 
   // every section draws with every row focused
