@@ -204,7 +204,7 @@ void recomp_unimpl(const char *text, uint32_t va)
 }
 
 /* A guest divide that would raise #DE on x86 (zero divisor, quotient too large; the console stops the title there).
- * The lift goes on with quotient 0 (recomp_types.h). Reported per site at its 1st, 10th, 100th ... hit;
+ * The lift goes on (recomp_types.h). Reported per site at its 1st, 10th, 100th ... hit;
  * RECOMP_UNIMPL_TRAP=1 stops there as for an untranslated instruction. */
 void recomp_div_fault(uint32_t va)
 {
@@ -227,8 +227,8 @@ void recomp_div_fault(uint32_t va)
     while (n >= 10 && n % 10 == 0)
         n /= 10;
     if (n == 1 || trap) {
-        fprintf(stderr, "[DIV] divide error (#DE on the console) at 0x%08X, hit %llu%s: zero divisor or quotient "
-                        "overflow; went on with quotient 0\n", va, *h, i < 64 ? "" : " of sites past the table");
+        fprintf(stderr, "[DIV] divide error (#DE on the console) at 0x%08X, hit %llu%s: zero divisor (went on "
+                        "with quotient 0) or quotient overflow (went on with its low bits)\n", va, *h, i < 64 ? "" : " of sites past the table");
         fflush(stderr);
     }
     pthread_mutex_unlock(&lock);
