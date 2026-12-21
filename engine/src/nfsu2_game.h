@@ -130,6 +130,10 @@ int nfsu2_text_repoint(uint32_t *pairs, uint32_t count, const uint32_t *hash, co
  * is unknown. */
 unsigned nfsu2_volumes_restore(float block[6], const float saved[6], unsigned have);
 unsigned nfsu2_volumes_differ(const float block[6], const float saved[6], unsigned have);
+/* One NFSU2_PAD_REPLAY row as the recorder writes it, "step race hex36" (the 18 bytes of XINPUT_GAMEPAD): 1 and the
+ * fields, or 0 for anything else (a field missing, junk after a number or the row, a negative step, a number out of
+ * range, a pad that is not 36 hex digits). */
+int nfsu2_pad_row(const char *line, unsigned long long *step, long *race, uint8_t pad[18]);
 
 enum { NFSU2_TIMER_ENTRIES = 63, NFSU2_TIMER_SIZE = 0x44 };
 typedef struct {

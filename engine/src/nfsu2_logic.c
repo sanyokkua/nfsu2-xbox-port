@@ -7,6 +7,7 @@
 #include "nfsu2_game.h"
 
 #include <dirent.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
@@ -363,4 +364,47 @@ unsigned nfsu2_volumes_differ(const float block[6], const float saved[6], unsign
         if (!(have & (1u << i)) || block[i] != saved[i])
             bits |= 1u << i;
     return bits;
+}
+
+/* ---- pad replay rows ----------------------------------------------------------------------------------------- */
+
+static int hex_digit(char c)
+{
+    return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+}
+
+int nfsu2_pad_row(const char *line, unsigned long long *step, long *race, uint8_t pad[18])
+{
+    const char *p = line, *hex;
+    char *end;
+    unsigned long long st;
+    long r;
+    int i;
+
+    while (*p == ' ' || *p == '\t')
+        p++;
+    if (*p < '0' || *p > '9')                   /* strtoull would take "-8" as a huge step */
+        return 0;
+    errno = 0;
+    st = strtoull(p, &end, 10);                 /* strtoull / strtol say ERANGE; sscanf's %llu / %ld would not */
+    if (errno || (*end != ' ' && *end != '\t'))
+        return 0;
+    errno = 0;
+    r = strtol(end, &end, 10);
+    if (errno || (*end != ' ' && *end != '\t'))
+        return 0;
+    for (hex = end; *hex == ' ' || *hex == '\t'; hex++)
+        ;
+    for (i = 0; i < 36; i++)
+        if (hex_digit(hex[i]) < 0)
+            return 0;
+    for (p = hex + 36; *p == ' ' || *p == '\t' || *p == '\r' || *p == '\n'; p++)
+        ;
+    if (*p)
+        return 0;
+    for (i = 0; i < 18; i++)
+        pad[i] = (uint8_t)(hex_digit(hex[2 * i]) << 4 | hex_digit(hex[2 * i + 1]));
+    *step = st;
+    *race = r;
+    return 1;
 }

@@ -377,6 +377,31 @@ static void test_volumes(void)
     CHECK(nfsu2_volumes_differ(block, saved, 0x00u) == 0x3Fu);      /* nothing saved: all to save */
 }
 
+/* One NFSU2_PAD_REPLAY row, "step race hex36": anything else is refused, so the loader can turn the replay off rather
+ * than skip a row and apply the next change early. */
+static void test_pad_row(void)
+{
+    unsigned long long st = 0;
+    long race = 0;
+    uint8_t pad[18];
+    CHECK(nfsu2_pad_row("8 -1 0000000000000000000079f982027cfc8202\n", &st, &race, pad));
+    CHECK(st == 8 && race == -1 && pad[0] == 0 && pad[10] == 0x79 && pad[11] == 0xF9 && pad[17] == 0x02);
+    CHECK(nfsu2_pad_row("  123456 4535 FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF \r\n", &st, &race, pad));
+    CHECK(st == 123456 && race == 4535 && pad[0] == 0xFF && pad[17] == 0xFF);
+    CHECK(nfsu2_pad_row("9 2 000000000000000000000000000000000001", &st, &race, pad) && pad[17] == 1);
+    CHECK(!nfsu2_pad_row("8 -1 0000000000000000000079f982027cfc820g\n", &st, &race, pad));   /* not hex */
+    CHECK(!nfsu2_pad_row("8 -1 0000000000000000000079f982027cfc82\n", &st, &race, pad));     /* 34 digits */
+    CHECK(!nfsu2_pad_row("8 -1 0000000000000000000079f982027cfc820200\n", &st, &race, pad)); /* 38 */
+    CHECK(!nfsu2_pad_row("8 -1 0000000000000000000079f982027cfc8202 x\n", &st, &race, pad)); /* junk after */
+    CHECK(!nfsu2_pad_row("-8 -1 0000000000000000000079f982027cfc8202\n", &st, &race, pad));  /* negative step */
+    CHECK(!nfsu2_pad_row("8x -1 0000000000000000000079f982027cfc8202\n", &st, &race, pad));
+    CHECK(!nfsu2_pad_row("8 -1x 0000000000000000000079f982027cfc8202\n", &st, &race, pad));
+    CHECK(!nfsu2_pad_row("99999999999999999999999 1 0000000000000000000079f982027cfc8202\n", &st, &race, pad));
+    CHECK(!nfsu2_pad_row("8 99999999999999999999999 0000000000000000000079f982027cfc8202\n", &st, &race, pad));
+    CHECK(!nfsu2_pad_row("8 -1\n", &st, &race, pad));
+    CHECK(!nfsu2_pad_row("", &st, &race, pad));
+}
+
 int main(void)
 {
     test_memmove();
@@ -392,6 +417,7 @@ int main(void)
     test_menu_step();
     test_text_repoint();
     test_volumes();
+    test_pad_row();
     puts(s_failed ? "nfsu2_logic_test: FAILED" : "nfsu2_logic_test: ok");
     return s_failed;
 }
