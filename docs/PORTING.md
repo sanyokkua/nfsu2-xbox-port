@@ -1304,7 +1304,10 @@ binary as `b5`) identical to `m2` at every step to 3,900. So the glow follows th
 identical shots holds master and branch runs. Steps 4,200 and 4,500 differ by about 1 % between any two runs, master or
 branch. `b1`, made beside a build and a review, differs at step 300 by crowd poses only.
 
-**Frame times** (`tools/bench.sh raw30`, one run each, alternated, under the game lock): AB_TABLE
+**Frame times:** not measured yet. The Mac was not quiet for over an hour of waiting (other games running), and
+`tools/bench.sh` refuses to time a busy Mac. To do: `tools/bench.sh <binary> raw30 <label>` master and branch alternated, two
+runs each, without `RECOMP_HITCH_PROF` (at 30 fps it samples every 33 ms frame against its 25 ms threshold and makes its
+own hitches).
 
 **From the NFSU backport's review** (nfsu `eac49bf`, `682f8d4`, `104811d`, `9a59fff`; HP1 `332205b`, `bf8186a`, `8afd526`):
 the hand-off's waiter and wake counts hold a reference on the event (a close could free it while the setter polls); a
