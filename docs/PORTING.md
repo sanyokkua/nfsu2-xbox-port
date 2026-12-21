@@ -1439,7 +1439,9 @@ the 0.2.2 DMG (built from the `v0.2.2` tag) installed the game; the 0.2.2 app ra
 3x and wrote `settings.ini` (windowed) and `nfsu2x_options.txt`; a marker file went into `saves/xboxrecomp/UDATA`. The
 0.2.3 DMG's **Rebuild** (no disc) found that install ("already installed"), took 252 s, and left every file in `player/`
 and `saves/` byte-identical (shasum before and after); `install.json` and `paths.ini` say 0.2.3, the app keeps its bundle
-id and path, and the new game started windowed at the saved 3x. A clean install from the 0.2.3 DMG took 258 s; its first
+id and path, and the new game started windowed at the saved 3x. The same again with the final 0.2.3 DMG (player changes in
+0.2.2: Resolution Scale 2x and Full Screen from the menu, a save file): 11 files in `player/` and `saves/` identical,
+the new game started full screen at 2x. A clean install from the 0.2.3 DMG took 258 s; its first
 run started at the display's step (no `scale=` written until a choice), and Reset all after choosing 7x went back to
 it.
 
