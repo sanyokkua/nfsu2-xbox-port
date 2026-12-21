@@ -1552,3 +1552,18 @@ the same table every time, so the values do not change). These are in the kit's 
 Left, as limits of the translator's existing retry (no site in NFSU2's lift): a join that reaches the shift only after
 the eighth settle round is not retried, and a keep asks for ZF, SF and CF whatever the reader needs, so a join may
 materialize (still correct) with a warning that names a flag nothing reads.
+
+### 38a. Frame times: released 0.2.2 against the final 0.2.3 build (2026-12-21)
+
+The A/B that sections 36 and 38 left open, run on a quiet Mac (M1 Pro, load 3-10, idle 79-96 %), under the game lock,
+`tools/bench.sh` stage `raw30`, runs alternated:
+
+| Run | fps | p50 ms | p99 ms | max ms | stutters | late | GPU p50 / p99 ms | RSS MB |
+|---|---|---|---|---|---|---|---|---|
+| 0.2.2 run 1 | 30.00 | 33.33 | 33.89 | 35.61 | 0 | 0 | 2.7 / 4.3 | 259 |
+| 0.2.3 run 1 | 30.00 | 33.33 | 33.49 | 33.56 | 0 | 0 | 2.55 / 4.3 | 260 |
+| 0.2.2 run 2 | 30.01 | 33.33 | 33.53 | 33.82 | 0 | 0 | 2.8 / 3.8 | 259 |
+| 0.2.3 run 2 | 30.00 | 33.33 | 33.49 | 33.55 | 0 | 0 | 3.6 / 4.6 | 256 |
+
+Both hold the Xbox's 30 fps with no stutter, late or dropped frame; the final build's worst frame is 2 ms lower in run 1
+and equal in run 2. The engine and overlay changes cost nothing measurable here.
