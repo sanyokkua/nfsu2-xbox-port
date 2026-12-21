@@ -40,7 +40,8 @@ static const Row s_rows[ROW_TOTAL] = {
 };
 
 #ifdef NFSU2_METAL
-#define DEFAULT_SCALE_CHOICE 5
+#define DEFAULT_SCALE_CHOICE 5   /* 4x until the load asks the settings menu's table for this display's step */
+int nfsu2_scale_first_choice(void);   /* overlay/nfsu2_options.cpp: the display's best step, at most the measured cap */
 #else
 #define DEFAULT_SCALE_CHOICE 1
 #endif
@@ -197,6 +198,13 @@ void nfsu2_options_load(void)
 {
     const char *env;
     read_file();
+#if HAVE_VIDEO_ROWS
+    if (!s_scale_saved) {   /* nothing saved: the step the settings menu's Reset all also goes back to */
+        int c = nfsu2_scale_first_choice();
+        if (c >= 0 && c < s_rows[ROW_SCALE].n)
+            s_choice[ROW_SCALE] = c;
+    }
+#endif
     apply_reflections();
 #if HAVE_VIDEO_ROWS
     env = getenv("RECOMP_GL_SCALE");

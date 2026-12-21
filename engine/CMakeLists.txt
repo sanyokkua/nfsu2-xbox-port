@@ -100,12 +100,15 @@ if(APPLE)
     set(OVERLAY_BUILD_TESTS ON)
     include(${CMAKE_CURRENT_SOURCE_DIR}/../overlay/overlay.cmake)
     target_compile_definitions(${PROJECT_NAME} PRIVATE OVERLAY_PREFIX="NFSU2")
+    # The highest Resolution Scale step that held a steady frame rate in the proof race on an M1 Pro (docs/settings-audit.md,
+    # "Resolution Scale cap"): the first start never picks more. 0 = no cap.
+    set(GAME_SCALE_SMOOTH_MAX 0)
     set_source_files_properties(src/overlay/nfsu2_options.cpp PROPERTIES COMPILE_DEFINITIONS
-                                "NFSU2_PORT_VERSION=\"${PORT_VERSION}\";NFSU2_PORT_COMMIT=\"${PORT_COMMIT}\"")
+                                "NFSU2_PORT_VERSION=\"${PORT_VERSION}\";NFSU2_PORT_COMMIT=\"${PORT_COMMIT}\";GAME_SCALE_SMOOTH_MAX=${GAME_SCALE_SMOOTH_MAX}")
     # This port's table against the kit's rules (the overlay's own tests are added by overlay.cmake).
     add_executable(nfsu2_table_test tests/nfsu2_table_test.cpp src/overlay/nfsu2_options.cpp ${OVERLAY_CORE_SOURCES})
     target_include_directories(nfsu2_table_test PRIVATE ${OVERLAY_DIR})
-    target_compile_definitions(nfsu2_table_test PRIVATE OVERLAY_PREFIX="NFSU2")
+    target_compile_definitions(nfsu2_table_test PRIVATE OVERLAY_PREFIX="NFSU2" GAME_SCALE_SMOOTH_MAX=${GAME_SCALE_SMOOTH_MAX})
     target_compile_features(nfsu2_table_test PRIVATE cxx_std_17)
     add_test(NAME nfsu2_table COMMAND nfsu2_table_test)
     # What the game reads from a pad or the keyboard against the SDL code it replaced (every stick and trigger value).

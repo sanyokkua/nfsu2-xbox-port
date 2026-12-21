@@ -34,6 +34,14 @@ int nfsu2_picture_get(void);
 void nfsu2_picture_choose(int choice);
 }
 
+// The display the Resolution Scale row sees (the host's hook; 0 x 0 = unknown, as the core's weak default)
+static int g_disp_w, g_disp_h;
+int overlay_host_display_pixels(int *w, int *h) {
+  if (!g_disp_w || !g_disp_h) return 0;
+  *w = g_disp_w; *h = g_disp_h;
+  return 1;
+}
+
 static bool filled(const char *s) { return s && *s; }
 static const OverlayRow *find(const char *label) {
   int n = 0;
@@ -220,6 +228,63 @@ int main() {
   for (const auto &d : defaults) {
     const OverlayRow *r = find(d[0]);
     CHECK(r != nullptr && std::string(r->choices[r->def]) == d[1]);
+  }
+
+  {   // Resolution Scale: the first run takes this display's best step (16:9, the Picture default), never above the
+      // measured cap (GAME_SCALE_SMOOTH_MAX); an unknown display keeps 4x. Each choice names its size and tier.
+    auto first = [](int w, int h) {
+      g_disp_w = w; g_disp_h = h;
+      const OverlayRow *r = find("Resolution Scale");
+      return r ? r->def : -1;
+    };
+    const int cap = GAME_SCALE_SMOOTH_MAX ? (GAME_SCALE_SMOOTH_MAX <= 2 ? 2 * GAME_SCALE_SMOOTH_MAX - 2
+                                                                      : GAME_SCALE_SMOOTH_MAX + 1) : 99;   // its index
+    auto capped = [cap](int i) { return i < cap ? i : cap; };
+    CHECK(first(0, 0) == capped(5));          // unknown: 4x
+    CHECK(first(3456, 2234) == capped(6));    // 16" MacBook Pro: 1944 lines at 16:9, 4x has 1920: 5x
+    CHECK(first(2560, 1440) == capped(4));    // 1440 lines: 3x
+    CHECK(first(1920, 1080) == capped(3));    // 1080 lines: 2.5x (1200)
+    CHECK(first(2560, 1664) == capped(4));    // MacBook Air 13": 1440 lines at 16:9: 3x
+    const OverlayRow *sc = find("Resolution Scale");
+    CHECK(sc && sc->visible && sc->get && !sc->key);
+    if (sc && sc->visible) {
+      g_opt[4] = 1;                           // Square Pixels on: the width follows 16:9
+      g_opt[1] = 5;                           // 4x chosen
+      g_disp_w = 2560; g_disp_h = 1440;
+      const int picture_was = nfsu2_picture_get();
+      nfsu2_picture_choose(0);                // 4:3: 640 wide with or without Square Pixels
+      CHECK(sc->visible() == 1);
+      CHECK(std::string(sc->choices[5]) == "4x  2560\xC3\x97" "1920  2K");
+      nfsu2_picture_choose(1);                // 16:9
+      CHECK(sc->visible() == 1);
+      CHECK(std::string(sc->choices[0]) == "1x  853\xC3\x97" "480  SD");
+      CHECK(std::string(sc->choices[1]) == "1.5x  1280\xC3\x97" "720  HD");
+      CHECK(std::string(sc->choices[5]) == "4x  3413\xC3\x97" "1920  2K");
+      CHECK(std::string(sc->choices[9]) == "8x  6827\xC3\x97" "3840  4K");
+      std::string see = sc->see;
+      CHECK(see.find("4x = 3413\xC3\x97" "1920 (2K QHD 1440p).") == 0);
+      if (cap >= 4) CHECK(see.find("Best for this display (2560\xC3\x97" "1440 pixels): 3x, the smallest step that fills its 1440 lines. Steps above it only smooth edges") != std::string::npos);
+      g_opt[1] = 4;                           // 3x: the best one
+      sc->visible();
+      CHECK(std::string(sc->see).find("This is the best step for this display") != std::string::npos);
+      g_opt[4] = 0;                           // Square Pixels off: the surface stays 640 wide
+      sc->visible();
+      CHECK(std::string(sc->choices[5]) == "4x  2560\xC3\x97" "1920  2K");
+      g_disp_w = g_disp_h = 0;
+      sc->visible();
+      CHECK(std::string(sc->see).find("The display size is unknown") != std::string::npos);
+      if (GAME_SCALE_SMOOTH_MAX > 0 && GAME_SCALE_SMOOTH_MAX < 5) {   // a display that wants more than the cap
+        g_disp_w = 3456; g_disp_h = 2234; g_opt[1] = cap;
+        sc->visible();
+        CHECK(std::string(sc->see).find("This is the best step for a steady frame rate") != std::string::npos);
+        g_opt[1] = 9;
+        sc->visible();
+        CHECK(std::string(sc->see).find("can drop frames there") != std::string::npos);
+      }
+      g_disp_w = g_disp_h = 0; g_opt[1] = 0; g_opt[4] = 0;
+      nfsu2_picture_choose(picture_was);
+      first(0, 0);
+    }
   }
 
   // every section draws with every row focused
