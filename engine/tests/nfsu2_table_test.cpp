@@ -32,6 +32,8 @@ static std::string g_picture;
 void nfsu2_picture_set(const char *screen) { g_picture = screen; }
 int nfsu2_picture_get(void);
 void nfsu2_picture_choose(int choice);
+int nfsu2_scale_first_choice(void);
+void nfsu2_scale_first_forget(void);
 }
 
 // The display the Resolution Scale row sees (the host's hook; 0 x 0 = unknown, as the core's weak default)
@@ -234,8 +236,12 @@ int main() {
       // measured cap (GAME_SCALE_SMOOTH_MAX); an unknown display keeps 4x. Each choice names its size and tier.
     auto first = [](int w, int h) {
       g_disp_w = w; g_disp_h = h;
+      nfsu2_scale_first_forget();
       const OverlayRow *r = find("Resolution Scale");
-      return r ? r->def : -1;
+      int def = r ? r->def : -1;
+      g_disp_w = 1280; g_disp_h = 800;                   // a later display read changes neither the row nor the game
+      CHECK(r && find("Resolution Scale")->def == def && nfsu2_scale_first_choice() == def);
+      return def;
     };
     const int cap = GAME_SCALE_SMOOTH_MAX ? (GAME_SCALE_SMOOTH_MAX <= 2 ? 2 * GAME_SCALE_SMOOTH_MAX - 2
                                                                       : GAME_SCALE_SMOOTH_MAX + 1) : 99;   // its index

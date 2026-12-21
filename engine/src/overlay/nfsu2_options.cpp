@@ -331,12 +331,18 @@ static int cap_choice(void) {   // the choice of GAME_SCALE_SMOOTH_MAX (a whole 
   return -1;
 }
 
+// Worked out once per run (the display the host read before the settings), so the settings menu's default, the game's
+// first-run step (nfsu2_options_load, later, on the game thread) and Reset all agree even if the window moves.
+static int s_first_choice = -1;
 static int scale_first_choice(void) {
+  int &choice = s_first_choice;
+  if (choice >= 0) return choice;
   int dw = 0, dh = 0;
   if (!overlay_host_display_pixels(&dw, &dh)) dw = dh = 0;
   int best = best_choice(picture_lines_for(picture_aspect(1, dw, dh), dw, dh)), cap = cap_choice();
-  int choice = best >= 0 ? best : DEFAULT_SCALE;
-  return cap >= 0 && choice > cap ? cap : choice;
+  choice = best >= 0 ? best : DEFAULT_SCALE;
+  if (cap >= 0 && choice > cap) choice = cap;
+  return choice;
 }
 
 static std::string num(int v) { return std::to_string(v); }
@@ -371,8 +377,9 @@ static int scale_row_update(void) {
     std::string fills = step_h(best) >= lines ? "the smallest step that fills its " + num(lines) + " lines."
                                               : "the highest step; the display has more lines.";
     if (cap >= 0 && best > cap) {   // the display wants more than the game keeps steady
-      std::string need = disp + " would need " + k_scale_name[best] + " to fill its " + num(lines) +
-                         " lines, which drops frames in the busiest races.";
+      std::string need = disp + (step_h(best) >= lines ? " would need " + std::string(k_scale_name[best]) + " to fill its "
+                                                         : " would need " + std::string(k_scale_name[best]) + " or more for its ") +
+                         num(lines) + " lines, which drops frames in the busiest races.";
       if (chosen == cap) {
         see += " This is the best step for a steady frame rate: " + need;
       } else {
@@ -409,6 +416,7 @@ void nfsu2_settings_flush(void) { ov::settings_save(); }
 // The host reads the display before it loads the settings; an unknown display keeps 4x. Reset all goes back to it.
 // nfsu2_options_game.c asks for the same step at its load.
 int nfsu2_scale_first_choice(void) { return scale_first_choice(); }
+void nfsu2_scale_first_forget(void) { s_first_choice = -1; }   // tests: another display
 
 const OverlayRow *overlay_game_rows(int *count) {
   for (OverlayRow &r : g_rows)
