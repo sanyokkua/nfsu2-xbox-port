@@ -1547,4 +1547,8 @@ shared installer, a SIGKILL armed by a Stop just before Finish is called off onl
 line (5 s), an `install.json` written before `paths.ini` stays when `paths.ini` fails, and the game can be started
 between the Finish check and the swap or by a path that does not name the app (HP1's recorded limits); in the shared
 overlay, `settings_save` sets the row table pointer again under its own lock while the menu reads it (NFSU2 hands back
-the same table every time, so the values do not change). These are in the kit's shared code; left for the kit.
+the same table every time, so the values do not change). These are in the kit's shared code; left for the kit. A second pass on the two fixes: fixed, the frame report's target is a local
+(the report thread wrote the value the hitch thread read) and the join test has a case where the two widths disagree.
+Left, as limits of the translator's existing retry (no site in NFSU2's lift): a join that reaches the shift only after
+the eighth settle round is not retried, and a keep asks for ZF, SF and CF whatever the reader needs, so a join may
+materialize (still correct) with a warning that names a flag nothing reads.
