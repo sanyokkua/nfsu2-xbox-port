@@ -67,11 +67,11 @@ stage_def() {
                   detail1) SENV="$SENV NFSU2_DETAIL_DISTANCE=1" ;; detail8) SENV="$SENV NFSU2_DETAIL_DISTANCE=8" ;; esac ;;
     defaults)   WIN=1280x720; OPTS="reflections=1 scale=400 fxaa=1 aniso=16 square=1"
                 SENV="NFSU2_SCREEN=fit NFSU2_WIDE_VIEW=1 NFSU2_DETAIL_DISTANCE=4" ;;
-    def1|def2|def3|def4|def5|def6|def8)                                                 # the defaults at that scale:
+    def1|def2|def3|def4|def5|def6|def7|def8)                                                 # the defaults at that scale:
                 WIN=1280x720; OPTS="reflections=1 scale=${1#def}00 fxaa=1 aniso=16 square=1"    # the first-run cap ladder
                 SENV="NFSU2_SCREEN=fit NFSU2_WIDE_VIEW=0 NFSU2_DETAIL_DISTANCE=4" ;;              # (the menu's defaults)
     *) echo "bench: unknown stage '$1' (raw30 raw60 aspect43 aspect169 aspectscr scale1 scale2 scale3 scale4 scale6" \
-            "scale8 fx_off fx_bloom fx_ao detail1 detail4 detail8 defaults def1 def2 def3 def4 def5 def6 def8)" >&2; exit 2 ;;
+            "scale8 fx_off fx_bloom fx_ao detail1 detail4 detail8 defaults def1 def2 def3 def4 def5 def6 def7 def8)" >&2; exit 2 ;;
   esac
 }
 COMMON_ENV="RECOMP_FPS_LOG=1 NFSU2_FULLSCREEN=0 NFSU2_FPS_COUNTER=0 NFSU2_SEED=1234ABCD"

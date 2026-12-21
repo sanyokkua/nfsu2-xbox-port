@@ -102,7 +102,7 @@ if(APPLE)
     target_compile_definitions(${PROJECT_NAME} PRIVATE OVERLAY_PREFIX="NFSU2")
     # The highest Resolution Scale step that held a steady frame rate in the proof race on an M1 Pro (docs/settings-audit.md,
     # "Resolution Scale cap"): the first start never picks more. 0 = no cap.
-    set(GAME_SCALE_SMOOTH_MAX 0)
+    set(GAME_SCALE_SMOOTH_MAX 6)
     set_source_files_properties(src/overlay/nfsu2_options.cpp PROPERTIES COMPILE_DEFINITIONS
                                 "NFSU2_PORT_VERSION=\"${PORT_VERSION}\";NFSU2_PORT_COMMIT=\"${PORT_COMMIT}\";GAME_SCALE_SMOOTH_MAX=${GAME_SCALE_SMOOTH_MAX}")
     # This port's table against the kit's rules (the overlay's own tests are added by overlay.cmake).
