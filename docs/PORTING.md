@@ -1535,7 +1535,10 @@ the step log is identical there). No `signed channels` and no `[DIV]` line in an
 **Other proof.** ctest 27/27; lifter and tool tests 600 passed (182 subtests; master 594); Python tests 136; installer
 Swift tests 143; `overlay/tests/compile_check.sh` (now also `resolution_scale_test`); the relift with the final lifter
 byte-identical to master's lift (85 files, no shift-zero site); stub check clean; `tools/smoke.sh` 75 s OK (the intro
-movie, then the menu with the profile question at 4267×2400, the display's first-run step; none black).
+movie, then the menu with the profile question at 4267×2400, the display's first-run step; none black). The DMG (`tools/make_dmg.sh`, 5.8 MB) passes `tests/dmg_no_game_code.sh`; a fresh headless install from it into a
+throwaway HOME took 235 s (`install.json` 0.2.3); two starts of the installed game with nothing changed (40 s each, both
+to the smoke limit) left `settings.ini` with only its title line and wrote no `nfsu2x_options.txt` (no `scale=`); the
+game logged the display's first-run step (`display native pixels 3456x2234`, `resolution scale 500%`).
 
 **Codex review** (gpt-6.2-sol, high) of the branch: fixed: the zero-count keep at a join of two compare widths, the frame
 target (both above). Not changed, with the reason: a rotate (any count) before a ZF/SF reader lifts that reader to the
