@@ -72,27 +72,32 @@ static uint64_t s_read, s_prev_us;
 static uint32_t s_window[WINDOW_MAX];
 static unsigned s_window_n;
 
-int nfsu2_steplock_on(void);   /* nfsu2_steplock.c: 30, 61 (60 fps tweak) or 0 (off) */
+int nfsu2_steplock_on(void);   /* nfsu2_steplock.c: 30, 60 (60 fps tweak) or 0 (off) */
 
 static uint64_t now_us(void)
 {
     return clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / 1000;
 }
 
+/* The flip period the game aims at: the step lock decides the flips (races at 30 fps, or 60 with the tweak), a host
+ * limit below that rate still sets them (NFSU2_FPS_LIMIT=15: 66.7 ms). Read at start and at each report: the 60 fps
+ * row can change between races. */
+static double frame_target_ms(void)
+{
+    double t = hc_target_ms(getenv("NFSU2_FPS_CAP"), getenv("NFSU2_FPS_LIMIT")), lim;
+    switch (nfsu2_steplock_on()) {
+    case 30: t = 1001.0 / 30.0; break;
+    case 60: t = 1001.0 / 60.0; break;
+    }
+    lim = hc_target_ms(NULL, getenv("NFSU2_FPS_LIMIT"));
+    return lim > t ? lim : t;
+}
+
 int mac_perf_init(void)
 {
     const char *csv = getenv("RECOMP_FRAME_CSV");
     s_log = hc_flag(getenv("RECOMP_FPS_LOG"), 0);
-    s_target_ms = hc_target_ms(getenv("NFSU2_FPS_CAP"), getenv("NFSU2_FPS_LIMIT"));
-    switch (nfsu2_steplock_on()) {   /* the step lock decides the flips: races at 30 fps, or 60 with the tweak */
-    case 30: s_target_ms = 1001.0 / 30.0; break;
-    case 61: s_target_ms = 1001.0 / 60.0; break;
-    }
-    {   /* a host limit below the step lock's rate still sets the flips (NFSU2_FPS_LIMIT=15: 66.7 ms) */
-        double lim = hc_target_ms(NULL, getenv("NFSU2_FPS_LIMIT"));
-        if (lim > s_target_ms)
-            s_target_ms = lim;
-    }
+    s_target_ms = frame_target_ms();
     if (csv && *csv) {
         s_csv = fopen(csv, "w");
         if (s_csv) {
@@ -279,10 +284,7 @@ static void report_frames(double wall_us)
 {
     HcFrameStats st;
     pthread_mutex_lock(&s_drain_lock);
-    switch (nfsu2_steplock_on()) {   /* the 60 fps row can change between races */
-    case 30: s_target_ms = 1001.0 / 30.0; break;
-    case 61: s_target_ms = 1001.0 / 60.0; break;
-    }
+    s_target_ms = frame_target_ms();   /* the 60 fps row can change between races */
     hc_frame_stats(s_window, s_window_n, wall_us / 1e6, s_target_ms, &st);
     s_window_n = 0;
     pthread_mutex_unlock(&s_drain_lock);
