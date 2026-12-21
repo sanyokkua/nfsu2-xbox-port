@@ -243,6 +243,14 @@ What `docs/PORTING.md` section 37 changes, row by row.
 - **Same races:** the seeded proof race at the menu's defaults (`def4`, 30 fps) with master's build and this branch at
   4x and 5x: every field up to `|` but `in=` identical over 1,937 race steps.
 
+- **Only changes are stored (2026-12-21, PORTING 38, HP1's PORTING 3x).** `settings.ini` holds a row only when the
+  player chose it and it differs from the row's default when saved; an untouched row follows its default at each start,
+  a row set back to its default is removed, a variable set by hand is not stored. Resolution Scale is not in
+  `settings.ini` (a game-owned row): `nfsu2x_options.txt` writes `scale=` only once the player chose a step, as before.
+  `nfsu2_table_test`: two starts with nothing changed leave no row in `settings.ini` and never set the scale (failed with
+  master's overlay, which wrote every keyed row at quit). Rows, choices and defaults are unchanged; the scale labels
+  already took the Picture shape and Square Pixels.
+
 ### Resolution Scale cap
 
 The seeded proof race (`NFSU2_SEED=1234ABCD`, `NFSU2_PAD_STEPS=200:rt:6000`, about 65 s) at the menu's defaults

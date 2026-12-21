@@ -27,6 +27,12 @@ installer's **Rebuild**; saves and settings stay.
 - The window is called "NFS Underground 2" (it was "NV2A (Metal)").
 - **Installer**: the porting kit's latest installer app (the one of the Harry Potter 1 port), the same in every Xbox
   port. Rebuild from 0.2.2 keeps the app, the folders, the saves and the settings.
+- **Settings keep only what you changed**: `settings.ini` stores a row only when you chose it and it differs from its
+  default, so an untouched row follows the port's default at every start. (Resolution Scale was already kept only
+  once you chose a step.)
+- **The pointer stays visible over the menu bar and title bar** in a window; it is hidden only over the game's picture.
+- **Installer**: refuses to rebuild while the game runs ("Quit NFS Underground 2 first"), waits for it at the end of the
+  build, and Finish can no longer be stopped half way (the Stop button is off in the last step).
 
 ### Technical
 
@@ -58,6 +64,17 @@ installer's **Rebuild**; saves and settings stay.
   prints `game_id`; the disc step refuses a disc that now holds another game than `PORT_GAME`. Swift tests 136, Python
   tests 126.
 - `tools/bench.sh` stages `def1` .. `def8`: the menu's defaults at each scale step.
+- From the HP1 port's engine review (PORTING section 38): the lifter keeps the flags before a shift or rotate by CL
+  whose count is 0 (no such site in NFSU2's lift: the relift is byte-identical); KeTickCount counts in 64 bits and only
+  forward, also across its 49.7-day wrap; the GPU semaphore's span check starts RAM at a fixed page, not at the calling
+  thread's TIB; an event set's hand-off ends only on a waiter it found blocked; the hitch profiler's limits follow the
+  flip period; texture decoders for the Xbox's bump formats (0x3A Q8W8V8U8, 0x3B, 0x3C, G8B8, R6G5B5) in `nv2a_texel.h`;
+  the renderer says when a texture's signed channels are read unsigned. Races identical to master.
+- Shared settings and installer fixes from the HP1 port (PORTING 3x there): `settings.ini` stores only changed rows;
+  scale labels take the picture's shape and Square Pixels (NFSU2's own labels already did); the pointer hide over the
+  game's content only; Finish is whole; `install_steps.sh` `game_running` guard (`PORT_GAME_WAIT`, 600 s).
+- Frame report and hitch profiler: one frame target, also with a lower `NFSU2_FPS_LIMIT` (both copies of the switch
+  waited for a step-lock mode 61 that is never returned; the 60 fps period came out the same by the default).
 
 ## 0.2.2 (2026-12-20)
 

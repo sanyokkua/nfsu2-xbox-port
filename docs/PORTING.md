@@ -1462,3 +1462,86 @@ writes the step it returns to, so it is kept from then on (HP1 writes every row 
 less); the installer's one-game probe accepts an answer without `game_id` that the disc step would refuse (the bundled
 probe always sends it), and the multi-game list's Rebuild (not used by a one-game config) would ask for the disc. These
 are in the kit's shared code or need two displays to test; left for the kit.
+
+## 38. Last backport from the HP1 port: engine review and shared fixes (2026-12-21, 0.2.3)
+
+From hp1-xbox-port `main` 4ac193a: its PORTING section 3w (nine engine review findings, HP1 `39ef497..13068b2`) and 3x
+(shared overlay and installer fixes, `13068b2..f35becf`), on `backport/hp1-3w-3x`. Commits moved with `git am` where they
+applied (each message names the HP1 hash); NFSU2's lifter, `install_steps.sh`, `mac_perf.m`, `nv2a_pb_exec.c` includes
+and tests differ from HP1's, so those were ported by hand. HP1's game code and docs were not taken.
+
+**Engine (3w), item by item.**
+
+| HP1 | What | Here |
+|---|---|---|
+| `d4e139e`, `4d11a83` | a shift or rotate by CL that masks to 0 keeps the previous setter's ZF/SF/CF for the readers after it | **taken** by hand (`18cd506`): `_shift_zero_sites` (NFSU2 has no call flag hand-over, so only readers inside the function count), `_shift_zero_keep`, the work-list flag walk, `test_shift_zero_flags.py`. The behaviour test failed on master (a `setcc` after `cmp; shl eax, cl` with CL = 0). In NFSU2's lift: **0 sites** (the summary line does not print), and the relift is byte-identical to master's (`diff -rq` of `engine/gen`). After the Codex review (`7a158aa`, not in HP1 yet): a keep that a join's width marker cannot answer (SF after `cmp edx, ebx` / `cmp dl, bl`) now asks for the flag like a reader, so the join materializes; test `test_keep_at_a_join_of_two_widths` read `00010`, wants `11010` |
+| `4715e5b`, `645c804` | KeTickCount: 64-bit samples, a written flag, forward only, a lock that yields | **taken** (`757eb69`); `ke_tick.h` is HP1's; tests (wrap, stale, 2^31 gap, first 0, two writers × 200,000) |
+| `dcc6dfd` | a never-written KeTickCount takes the first sample near the wrap | **already there** (section 36); the 64-bit form replaces it |
+| `cfa8702` | the GPU semaphore span check started RAM at the calling thread's TIB | **taken** by hand (`757eb69`): `GUEST_RAM_FIRST`, `guest_layout_windows`, test |
+| `49c5d3e` | the NtSetEvent hand-off ended on a poll or a late wait | **taken** (`0ae3add`, applied as is); `test_wakes` |
+| `3f42751` | a pad replay row with text after a CR | **already there**: `nfsu2_pad_row` skips only blanks, CR and LF after the 36 digits, then wants the end; tests for `\rjunk` and a CRLF row added (`47aee54`). The translator part of `3f42751` went with the lifter |
+| `511f17b`, `fa199c3` | hitch profiler limits per flip period, one flip at a time, the slower of the step lock and a host limit, flips read after the sleep | **taken** (`2c55eac`; `dff93b9` by hand: NFSU2's limit is `NFSU2_FPS_LIMIT`). After the Codex review (`76d4a2d`): one `frame_target_ms()` for the start and each frame report: both copies of the switch waited for a step-lock mode 61 that `nfsu2_steplock_on` never returns (30, 60, 0) and the report dropped the host limit. Profiling and the frame report only |
+| `b1502e6`, `3dad5d5` | texel decoders in `nv2a_texel.h`: 0x3A/0x3B/0x3C take their linear twins, G8B8 (V8U8), R6G5B5 (L6V5U5, top bits repeated) | **taken** (`94625fa`); the moved switch was byte-identical to HP1's before the change; `test_nv2a_texel` |
+| `a9b5d0b` (+ `3dad5d5`) | say when signed channels are read unsigned (render target, DXT, over 2048×1024) | **taken** by hand (`f13c2b2`); no `signed channels` line in any run of this branch (below) |
+| 3w items 5 (ordering), 8 | bump-environment order; a guest #DE is logged, not delivered | **not applicable / kept so**: NFSU2 uses no bump stage (section 36), and no `[DIV]` line in any run |
+
+**Shared overlay and installer (3x).** `overlay/` and the installer's Swift sources, tests and fixture are byte-identical to
+HP1 `main` again (`git am` of `f90e3be`, `f97a7ed`, `e788785`, `5e114a7`, `a5017ec`, `74210e3`, `6f8612e`, `af9a10c`
+without HP1's game files).
+
+- **settings.ini stores only changes** (item 1). NFSU2's agent had already made the first run write no `scale=`: Resolution
+  Scale is a game-owned row (no key) kept in `nfsu2x_options.txt`, written only once the player chose a step (b4c33f2). What
+  the shared fix adds here: a quit no longer writes every keyed row at its default (Picture, Show FPS, Gamma and the
+  rest), so a later default reaches the player; a row set back to its default is removed; a variable set by hand is not
+  stored. HP1's "defaults asked again after the load" touches keyed rows only, so NFSU2's once-per-run first scale step
+  (section 37) is unchanged. `nfsu2_table_test` (`0711eef`): two starts with nothing changed leave no row in
+  `settings.ini` and never set the scale; it failed with master's overlay (every keyed row written at quit).
+- **Labels with the shape and square-pixel width** (item 5): **already there**. NFSU2 builds its own labels
+  (`step_w`: `round(480 × shape × step)` with Square Pixels, as `nv2a_post_surface_dims` rounds; 640 × step without), also
+  for Screen's own shape, which the kit's integer-shape `render_width` cannot take; `nfsu2_table_test` checks 4:3 and 16:9
+  with Square Pixels on and off. The kit functions came along with the overlay; NFSU2 does not call them.
+- **Pointer hidden only over the game's content** (item 6): `apple_window.m`'s `apple_cursor_over_game()`, HP1's.
+- **Finish is whole, Stop refused in it** (item 2): the Swift parts as HP1's; `install_steps.sh` by hand (`709132a`):
+  `step_finish` ignores TERM/INT from its first line to the end of the script. Before, `swap_app` turned Stop back on, so
+  a late Stop could end the script after the swap, before the saves and settings moved.
+- **game_running guard** (item 3): `game_running` (a process whose path is inside the app being replaced), refusing at
+  the disc step and before the swap ("Quit NFS Underground 2 first (it is running), then press Try again."), and
+  `wait_for_game` at the end of the app step (`PORT_GAME_WAIT`, 600 s). Tests `GameRunning`, `FinishIsWhole`: 9, each
+  failed on master's script.
+- **Migration retry** (item 4): NFSU2's shell `migrate_settings` has no marker (the old keys are the marker, a failed write
+  leaves the file as it was); a test pins that the next run does it and a third changes nothing (`c77cba6`).
+
+**The APU clock under load (CoS's split): not in NFSU2.** In the CoS port a proof replay split on a busy Mac because the
+APU ran on the host's wall clock and the game drew random numbers when its sounds ended (hpcos `b484f27`, `3a1c2c6`
+put the APU on the game's presents in proof runs). NFSU2 met the same class of input in 2026-12 and solved it another
+way: in seeded runs the sound code's draws use a random state of their own (`NFSU2_SOUND_RNG`, section 20). Test: the
+seeded proof race (as section 36: 4:3, 30 fps, `NFSU2_SEED=1234ABCD`, throttle from race step 200, 200 s), every field
+up to `|` but `in=`, against master's run `m30`:
+
+| Run | Build | Host | Race steps | Result |
+|---|---|---|---|---|
+| `b30` | branch | quiet | 4,642 | identical |
+| `b30load` | branch | one `yes > /dev/null` per core (10) from 40 to 140 s; frames up to 146 ms | 4,631 | identical |
+| `m30load` | master | the same load | 4,643 | identical |
+| `b30load2` | branch | two per core (20) from 30 to 170 s; 24 frames over 50 ms, up to 95 ms | 4,643 | identical |
+| `b30stall` | branch | `NFSU2_STALL=2000:3000` (a 3 s host stall in the race) | 4,550 | identical |
+| `b60` vs `m60` | `NFSU2_FPS60=1` | quiet | 7,770 | identical |
+
+So no APU lock is needed here, and none was ported. The race shots (every 300 steps) differ only as two master runs
+differ (section 36): `b30` is identical to `m30load` at every step from 300 to 3,900; at 4,200 and 4,500 any two runs
+differ by about 1 %. One loaded shot (`b30load`, step 2,100) was taken one frame later (race time 59.39 against 59.36;
+the step log is identical there). No `signed channels` and no `[DIV]` line in any of these logs.
+
+**Other proof.** ctest 27/27; lifter and tool tests 600 passed (182 subtests; master 594); Python tests 136; installer
+Swift tests 143; `overlay/tests/compile_check.sh` (now also `resolution_scale_test`); the relift with the final lifter
+byte-identical to master's lift (85 files, no shift-zero site); stub check clean; `tools/smoke.sh` 75 s OK (the intro
+movie, then the menu with the profile question at 4267×2400, the display's first-run step; none black).
+
+**Codex review** (gpt-6.2-sol, high) of the branch: fixed: the zero-count keep at a join of two compare widths, the frame
+target (both above). Not changed, with the reason: a rotate (any count) before a ZF/SF reader lifts that reader to the
+`_flags` fallback (older than this branch, in HP1 too; no `_flags` read follows a ROL32/ROR32 in NFSU2's lift); in the
+shared installer, a SIGKILL armed by a Stop just before Finish is called off only when the app reads the `STEP finish`
+line (5 s), an `install.json` written before `paths.ini` stays when `paths.ini` fails, and the game can be started
+between the Finish check and the swap or by a path that does not name the app (HP1's recorded limits); in the shared
+overlay, `settings_save` sets the row table pointer again under its own lock while the menu reads it (NFSU2 hands back
+the same table every time, so the values do not change). These are in the kit's shared code; left for the kit.

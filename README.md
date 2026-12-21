@@ -68,7 +68,7 @@ Status of 0.2.3 (unreleased; the game as in 0.2.1), on an M1 Pro with macOS 27 (
 | Career, saves | works: Career races, shops and garage played, saved and loaded in the play tests |
 | Controller and keyboard | played with a pad in the play tests; keyboard checked with scripted input |
 | Settings menu | every row proven or marked in the running game: [docs/settings-audit.md](docs/settings-audit.md) |
-| Installer | 0.2.3: install and the update from 0.2.2 (saves and settings kept) checked headless from the DMG; Stop, Remove and the update from 0.1.5 checked on 0.2.1; the window's choose and update screens seen |
+| Installer | 0.2.3: install and the update from 0.2.2 (saves and settings kept) checked headless from the DMG; refuses to rebuild while the game runs; Finish cannot be stopped half way; Stop, Remove and the update from 0.1.5 checked on 0.2.1; the window's choose and update screens seen |
 
 Only the **USA Xbox disc** works (the European and Japanese editions have another program). Only Apple Silicon Macs.
 
