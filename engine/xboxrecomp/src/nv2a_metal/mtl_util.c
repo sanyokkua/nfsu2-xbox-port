@@ -133,6 +133,19 @@ uint32_t mu_tex_levels(uint32_t w, uint32_t h, uint32_t title)
     return title < full ? title : full;
 }
 
+void mu_tex_signed_rgba16f(const uint32_t *argb, size_t n, unsigned sign, uint16_t *out)
+{
+    /* RGBA order: R is ARGB bits 16..23 (sign bit 1), G 8..15 (bit 2), B 0..7 (bit 3), A 24..31 (bit 0) */
+    static const int shift[4] = { 16, 8, 0, 24 }, flag[4] = { 2, 4, 8, 1 };
+    for (size_t i = 0; i < n; i++)
+        for (int c = 0; c < 4; c++) {
+            uint32_t b = (argb[i] >> shift[c]) & 0xFFu;
+            float v = (sign & (unsigned)flag[c]) ? (float)(int8_t)b / 127.0f : (float)b / 255.0f;
+            _Float16 h = (_Float16)(v < -1.0f ? -1.0f : v);
+            memcpy(&out[4 * i + (size_t)c], &h, sizeof h);
+        }
+}
+
 void mu_unswizzle32(uint32_t *dst, const uint8_t *src, uint32_t w, uint32_t h, int force_alpha)
 {
     uint32_t mx, my, oy = 0, x, y;

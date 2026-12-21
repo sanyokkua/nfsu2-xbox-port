@@ -37,6 +37,10 @@ size_t mu_tex_level_bytes(uint32_t color, uint32_t w, uint32_t h);
 size_t mu_tex_face_stride(uint32_t color, uint32_t w, uint32_t h, uint32_t levels);
 /* 1 + floor(log2(max(w, h))) capped by the title's count (at least 1). */
 uint32_t mu_tex_levels(uint32_t w, uint32_t h, uint32_t title_levels);
+/* SET_TEXTURE_FILTER bits 28..31 (A, R, G, B SIGNED; the title's D3DTSS_COLORSIGN): a channel so marked holds a
+ * two's-complement byte, read as max(b / 127, -1); the others read b / 255. Converts n decoded ARGB8 texels to
+ * RGBA16Float (4 halves each, as uint16 bits) for a texture uploaded in that format. sign = filter >> 28. */
+void mu_tex_signed_rgba16f(const uint32_t *argb, size_t n, unsigned sign, uint16_t *out);
 
 /* Unswizzle a w x h 32-bit image (Morton order, u bit before v bit) into rows; force_alpha
  * ORs 0xFF000000 into each texel (X8R8G8B8). */
