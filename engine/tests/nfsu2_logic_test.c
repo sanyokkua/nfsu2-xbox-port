@@ -393,6 +393,8 @@ static void test_pad_row(void)
     CHECK(!nfsu2_pad_row("8 -1 0000000000000000000079f982027cfc82\n", &st, &race, pad));     /* 34 digits */
     CHECK(!nfsu2_pad_row("8 -1 0000000000000000000079f982027cfc820200\n", &st, &race, pad)); /* 38 */
     CHECK(!nfsu2_pad_row("8 -1 0000000000000000000079f982027cfc8202 x\n", &st, &race, pad)); /* junk after */
+    CHECK(!nfsu2_pad_row("8 -1 0000000000000000000079f982027cfc8202\rjunk\n", &st, &race, pad)); /* after a CR */
+    CHECK(nfsu2_pad_row("8 -1 0000000000000000000079f982027cfc8202\r\n", &st, &race, pad));    /* a CRLF row */
     CHECK(!nfsu2_pad_row("-8 -1 0000000000000000000079f982027cfc8202\n", &st, &race, pad));  /* negative step */
     CHECK(!nfsu2_pad_row("8x -1 0000000000000000000079f982027cfc8202\n", &st, &race, pad));
     CHECK(!nfsu2_pad_row("8 -1x 0000000000000000000079f982027cfc8202\n", &st, &race, pad));
