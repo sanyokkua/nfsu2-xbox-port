@@ -399,6 +399,8 @@ static void test_pad_row(void)
     CHECK(!nfsu2_pad_row("99999999999999999999999 1 0000000000000000000079f982027cfc8202\n", &st, &race, pad));
     CHECK(!nfsu2_pad_row("8 99999999999999999999999 0000000000000000000079f982027cfc8202\n", &st, &race, pad));
     CHECK(!nfsu2_pad_row("8 -1\n", &st, &race, pad));
+    CHECK(!nfsu2_pad_row("8 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n", &st, &race, pad));   /* no race step */
+    CHECK(!nfsu2_pad_row("8 - 0000000000000000000079f982027cfc8202\n", &st, &race, pad));
     CHECK(!nfsu2_pad_row("", &st, &race, pad));
 }
 

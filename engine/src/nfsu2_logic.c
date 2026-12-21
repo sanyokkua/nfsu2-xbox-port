@@ -389,9 +389,13 @@ int nfsu2_pad_row(const char *line, unsigned long long *step, long *race, uint8_
     st = strtoull(p, &end, 10);                 /* strtoull / strtol say ERANGE; sscanf's %llu / %ld would not */
     if (errno || (*end != ' ' && *end != '\t'))
         return 0;
+    for (p = end; *p == ' ' || *p == '\t'; p++)
+        ;
+    if (*p != '-' && (*p < '0' || *p > '9'))     /* strtol would read "no number" as 0 */
+        return 0;
     errno = 0;
-    r = strtol(end, &end, 10);
-    if (errno || (*end != ' ' && *end != '\t'))
+    r = strtol(p, &end, 10);
+    if (errno || end == p || (*end != ' ' && *end != '\t'))
         return 0;
     for (hex = end; *hex == ' ' || *hex == '\t'; hex++)
         ;
