@@ -20,6 +20,7 @@
 #include <sched.h>
 #include "guest_span.h"
 #include "launch_policy.h"
+#include "nv2a_texel.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -545,8 +546,55 @@ static void test_guest_layout_windows(void)
     CHECK(guest_span_in(w, n, 0xF2000000u, 4) == -1);
 }
 
+/* NV2A texel decoders (nv2a_texel.h). 0x3A is SZ_A8B8G8R8, which Xbox D3D uses for Q8W8V8U8 (HP1's lake ripple map):
+ * U in byte 0 (red), V byte 1 (green), W byte 2 (blue), Q byte 3 (alpha); it had no decoder and uploaded magenta.
+ * The pattern is placed by a Morton index written out here (x0 | y0 << 1 | x1 << 2 | y1 << 3 for a 4x4), not by the
+ * runtime's swizzle code, and read back through it. */
+static void test_nv2a_texel(void)
+{
+    uint32_t img[16], argb = 0;
+    for (uint32_t y = 0; y < 4; y++)
+        for (uint32_t x = 0; x < 4; x++) {
+            uint32_t m = (x & 1) | (y & 1) << 1 | (x & 2) << 1 | (y & 2) << 2;
+            uint8_t uu = (uint8_t)(x * 0x20 - 0x30), vv = (uint8_t)(0x90 + y), ww = (uint8_t)(x + 4 * y), qq = 0xC0;
+            img[m] = (uint32_t)uu | (uint32_t)vv << 8 | (uint32_t)ww << 16 | (uint32_t)qq << 24;
+        }
+    CHECK(nv2a_linear_twin(0x3A) == 0x3F);
+    for (uint32_t y = 0; y < 4; y++)
+        for (uint32_t x = 0; x < 4; x++) {
+            uint32_t uu = (uint8_t)(x * 0x20 - 0x30), vv = 0x90 + y, ww = x + 4 * y;
+            CHECK(nv2a_texel_linear(nv2a_linear_twin(0x3A), (const uint8_t *)img, swizzle_offset(x, y, 4, 4), &argb));
+            CHECK(argb == (0xC0000000u | uu << 16 | vv << 8 | ww));   /* A = Q, R = U, G = V, B = W */
+        }
+    /* the other two channel-swapped formats: bytes 0..3 = 11 22 33 44 */
+    {
+        const uint8_t px[4] = { 0x11, 0x22, 0x33, 0x44 };
+        CHECK(nv2a_linear_twin(0x3B) == 0x40 && nv2a_linear_twin(0x3C) == 0x41);
+        CHECK(nv2a_texel_linear(0x40, px, 0, &argb) && argb == 0x11223344u);   /* B8G8R8A8: A byte 0, R byte 1 */
+        CHECK(nv2a_texel_linear(0x41, px, 0, &argb) && argb == 0x11443322u);   /* R8G8B8A8: A byte 0, R byte 3 */
+    }
+    /* G8B8 (V8U8): byte 0 to blue and red, byte 1 to green and alpha */
+    {
+        const uint8_t gb[4] = { 0x81, 0x7F, 0x01, 0xFE };
+        CHECK(nv2a_linear_twin(0x28) == 0x17);
+        CHECK(nv2a_texel_linear(0x17, gb, 0, &argb) && argb == 0x7F817F81u);
+        CHECK(nv2a_texel_linear(0x17, gb, 1, &argb) && argb == 0xFE01FE01u);
+    }
+    /* R6G5B5 (L6V5U5): R6 bits 10..15, G5 5..9, B5 0..4; a negative 5-bit V (0x10) keeps the top bit of its byte */
+    {
+        const uint16_t rgb[2] = { (uint16_t)(63u << 10 | 0x10u << 5 | 0x0Fu), 0 };
+        CHECK(nv2a_linear_twin(0x27) == 0x37);
+        CHECK(nv2a_texel_linear(0x37, (const uint8_t *)rgb, 0, &argb));
+        CHECK(argb >> 24 == 0xFF && ((argb >> 16) & 0xFF) == 0xFF && ((argb >> 8) & 0xFF) == 0x84
+              && (argb & 0xFF) == 0x7B);   /* top bits repeated: 10000 -> 10000100, 01111 -> 01111011 */
+        CHECK(nv2a_texel_linear(0x37, (const uint8_t *)rgb, 1, &argb) && argb == 0xFF000000u);
+    }
+    CHECK(!nv2a_texel_linear(0x3A, (const uint8_t *)img, 0, &argb));   /* swizzled codes go through the twin */
+}
+
 int main(void)
 {
+    test_nv2a_texel();
     test_timer_table();
     test_timer_signal_order();
     test_vblank_hold();
