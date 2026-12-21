@@ -16,6 +16,8 @@
 #include "guest_vmem.h"
 #include "video_gamma.h"
 #include "ke_tick.h"
+#include <pthread.h>
+#include <sched.h>
 #include "guest_span.h"
 #include "launch_policy.h"
 
@@ -419,29 +421,86 @@ static void test_launch_policy(void)
 }
 
 /* KeTickCount has two writers (the executor's ack pass and the 1 ms tick thread), each storing a GetTickCount()
- * it sampled a moment before: the later store must never put the clock back (audit 2026-12-20). */
+ * it sampled a moment before: the later store must never put the clock back (audit 2026-12-20), at the 2^32 ms wrap
+ * and after it, whatever the sample's age, and a published 0 is a value like any other (review 2026-12-21). */
 static void test_ke_tick_publish(void)
 {
-    volatile uint32_t t = 100;
-    ke_tick_publish(&t, 99);
-    CHECK(t == 100);                           /* a stale sample does not go back */
-    ke_tick_publish(&t, 100);
+    KeTick k = {0};
+    volatile uint32_t t = 0xDEADBEEFu;
+    ke_tick_publish(&k, &t, 100);              /* never written: the first sample lands, whatever the slot held */
     CHECK(t == 100);
-    ke_tick_publish(&t, 101);
+    ke_tick_publish(&k, &t, 99);
+    CHECK(t == 100);                           /* a stale sample does not go back */
+    ke_tick_publish(&k, &t, 100);
+    CHECK(t == 100);
+    ke_tick_publish(&k, &t, 101);
     CHECK(t == 101);
-    t = 0xFFFFFFF0u;
-    ke_tick_publish(&t, 5);                    /* forward across the 49.7-day wrap */
-    CHECK(t == 5);
-    ke_tick_publish(&t, 0xFFFFFFF0u);          /* and a stale one from before it stays out */
-    CHECK(t == 5);
-    t = 0;                                     /* never written, host up for more than 24.8 days: */
-    ke_tick_publish(&t, 0x90000000u);          /* the first sample still lands (it looked 2^31 behind) */
-    CHECK(t == 0x90000000u);
-    ke_tick_publish(&t, 0x90000000u - 5);      /* a sample a few ms stale still does not */
-    CHECK(t == 0x90000000u);
-    t = 0;                                     /* never written, host clock in the minute before the wrap: */
-    ke_tick_publish(&t, 0xFFFFFFFFu - 30000u); /* the first sample lands (it looked 30 s stale against the zero) */
-    CHECK(t == 0xFFFFFFFFu - 30000u);
+    ke_tick_publish(&k, &t, 1);                /* any age: not back */
+    CHECK(t == 101);
+    ke_tick_publish(&k, &t, 101 + 0x80000000ull); /* a real gap of 2^31 ms is forward (it read as stale mod 2^32) */
+    CHECK(t == 101u + 0x80000000u);
+
+    KeTick w = {0};
+    volatile uint32_t s = 0;
+    ke_tick_publish(&w, &s, 0xFFFFFFF0ull);
+    CHECK(s == 0xFFFFFFF0u);
+    ke_tick_publish(&w, &s, 0x100000000ull);   /* the guest's wrap lands exactly on 0 */
+    CHECK(s == 0);
+    ke_tick_publish(&w, &s, 0xFFFFFFF8ull);    /* a sample from before the wrap: 0 is a value, not "unset" */
+    CHECK(s == 0);
+    ke_tick_publish(&w, &s, 0xFFFFFFF0ull - 90000u); /* one from 90 s before the wrap: not back either */
+    CHECK(s == 0);
+    ke_tick_publish(&w, &s, 0x100000005ull);
+    CHECK(s == 5 && w.last == 0x100000005ull);
+
+    KeTick z = {0};
+    volatile uint32_t u = 7;
+    ke_tick_publish(&z, &u, 0);                /* the first sample is 0 */
+    CHECK(u == 0 && z.written);
+    ke_tick_publish(&z, &u, 0);
+    CHECK(u == 0);
+    ke_tick_publish(&z, &u, 1);
+    CHECK(u == 1);
+}
+
+/* Two writers at once, each publishing a sample of a shared clock it took a moment before (and then yields), across
+ * the wrap: a reader never sees the slot go back. */
+static volatile uint64_t s_tk_clock = 0xFFFF0000ull;
+static volatile uint32_t s_tk_slot;
+static volatile int s_tk_stop;
+static KeTick s_tk;
+
+static void *tk_writer(void *arg)
+{
+    (void)arg;
+    for (int i = 0; i < 200000; i++) {
+        uint64_t now = __atomic_add_fetch(&s_tk_clock, 1, __ATOMIC_SEQ_CST);
+        if (i % 7 == 0)
+            sched_yield();                     /* preempted between the sample and the publish */
+        ke_tick_publish(&s_tk, &s_tk_slot, now);
+    }
+    return NULL;
+}
+
+static void test_ke_tick_threads(void)
+{
+    pthread_t a, b;
+    ke_tick_publish(&s_tk, &s_tk_slot, s_tk_clock);
+    pthread_create(&a, NULL, tk_writer, NULL);
+    pthread_create(&b, NULL, tk_writer, NULL);
+    uint32_t prev = __atomic_load_n(&s_tk_slot, __ATOMIC_ACQUIRE);
+    int back = 0;
+    for (int i = 0; i < 2000000; i++) {
+        uint32_t v = __atomic_load_n(&s_tk_slot, __ATOMIC_ACQUIRE);
+        if ((int32_t)(v - prev) < 0)
+            back++;
+        prev = v;
+    }
+    pthread_join(a, NULL);
+    pthread_join(b, NULL);
+    CHECK(back == 0);
+    CHECK(s_tk_slot == (uint32_t)s_tk_clock);  /* the newest sample is the last word */
+    CHECK(s_tk.last == 0xFFFF0000ull + 400000ull);
 }
 
 /* A span counts as memory only in a window that is mapped (audit review 2026-12-20). */
@@ -465,6 +524,27 @@ static void test_guest_span(void)
     CHECK(guest_span_in(w, 4, 0xFFFFFFFFFFFFFFFEull, 4) == 0); /* wraps */
 }
 
+/* The layout's windows (xbox_GuestSpanMapped) start RAM at a fixed page, whatever thread asks: the GPU semaphore check
+ * used the calling thread's TIB (g_fs_base) as RAM's first byte, so on a thread whose TIB is high in the heap every word
+ * below it looked unmapped (review 2026-12-21). */
+static void test_guest_layout_windows(void)
+{
+    GuestWindow w[3 + 4];
+    const int mirrors[4] = { 1, 0, 1, 1 };
+    const uint64_t ram = 0x04000000u;
+    int n = guest_layout_windows(w, 0xF0000000u, 0x02000000u, 1, 0x80000000u, 0x04000000u, 1, ram, mirrors, 4);
+    CHECK(n == 7);
+    CHECK(guest_span_in(w, n, 0x00010000u, 4) == 1);           /* below any guest thread's TIB: RAM */
+    CHECK(guest_span_in(w, n, GUEST_RAM_FIRST, 4) == 1);
+    CHECK(guest_span_in(w, n, GUEST_RAM_FIRST - 4, 4) == -1);  /* page zero: in no window */
+    CHECK(guest_span_in(w, n, 0x03FFFFFCu, 4) == 1);
+    CHECK(guest_span_in(w, n, 0x04000010u, 4) == 1);           /* the first mirror, mapped */
+    CHECK(guest_span_in(w, n, 0x08000010u, 4) == 0);           /* the second, not mapped */
+    CHECK(guest_span_in(w, n, 0x80000000u, 4) == 1);           /* the contiguous window */
+    CHECK(guest_span_in(w, n, 0xF1FFFFFCu, 4) == 1);           /* the aperture, up to its mapped size */
+    CHECK(guest_span_in(w, n, 0xF2000000u, 4) == -1);
+}
+
 int main(void)
 {
     test_timer_table();
@@ -480,7 +560,9 @@ int main(void)
     test_video_gamma();
     test_launch_policy();
     test_ke_tick_publish();
+    test_ke_tick_threads();
     test_guest_span();
+    test_guest_layout_windows();
     if (failures) {
         fprintf(stderr, "kernel_parts: %d failure(s)\n", failures);
         return 1;
