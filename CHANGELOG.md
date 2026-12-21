@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.2.3 (unreleased)
+
+Shared engine fixes from the Harry Potter 1 Xbox port ([hp1-xbox-port](https://github.com/sanyokkua/hp1-xbox-port)):
+the lifter, the guest kernel, the USB pad path, the renderer and the build. Races come out exactly as in 0.2.2 (step logs
+identical, see [PORTING section 36](docs/PORTING.md#36-backport-from-the-hp1-port-2026-12-21-023)). Update with the
+installer's **Rebuild**; saves and settings stay.
+
+### For players
+
+- **Smaller, quicker game code**: the guest registers live in one per-thread block, so each lifted function looks it
+  up once instead of at every register access. The game binary is 19.8 MB instead of 25.0 MB. Same game.
+- **Fewer short stalls** from the pad and kernel paths: the pad's completion runs as soon as the controller's interrupt
+  returns (not at the next vblank), the USB controller serves new work at once, and an event set hands over to the waiting
+  thread by its wake count. HP1 lost 150 ms at times on these paths; NFSU2's frame times are in PORTING section 36.
+- Races and pictures are unchanged: the seeded race is identical to 0.2.2 step by step.
+
+### Technical
+
+- Lifter: `div`/`idiv` read the divisor first, divide at 8 and 16 bits and report a divide error instead of trapping;
+  `mul`/`imul` set CF/OF where a branch reads them; `movsx` from `bp`/`sp`; shift counts masked to 5 bits; zero-count
+  shifts keep the flags. No race changed (the lift has 674 divide sites; none reported a fault in the proof race).
+- Kernel: KeTickCount only moves forward (two writers), the GPU semaphore word is written only inside mapped guest memory,
+  the guest lock turns thread cancellation off only around its wait, the kernel dispatcher reads the clock every 256th
+  call, `GlobalMemoryStatusEx` no longer leaks a Mach port, APU flags are atomic.
+- Renderer: PROJECT3D texture stages divide by q, bump-environment stages and signed texture channels (for HP1's lake).
+  NFSU2 uses none of them (counted in boot, menus and the proof race), so its pictures cannot change.
+- Pad replay (`NFSU2_PAD_REPLAY`): every row is checked; a bad row, an over-long line or a read error turns the replay off
+  with a message.
+- `RECOMP_HITCH_PROF=<file>` and `tools/hitch_report.py`: every thread's stack while a flip is late.
+- Installer: `gen/.done` holds the digest of the lift's register headers, so **Rebuild** from 0.2.2 lifts the game
+  again (0.2.2's lift does not link against the new register block).
+- `tools/build_release.sh` lifts again when the lift's register headers differ from the engine's or the last lift did not
+  finish.
+
 ## 0.2.2 (2026-12-20)
 
 Installed 0.2.x? Open the new installer and choose **Rebuild**: it does not ask for the disc again, and your saves and

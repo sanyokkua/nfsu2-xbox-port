@@ -1235,6 +1235,102 @@ stubs). Known open points from the Codex review, in shared code, not changed her
 clears its seek flag can be lost; the Hermite window holds two source samples, so a one-shot's last two samples are not
 played; the gamma ramp's generation counter is read without the lock (a one-frame delay at worst).
 
+## 36. Backport from the HP1 port (2026-12-21, 0.2.3)
+
+Shared engine fixes from [hp1-xbox-port](https://github.com/sanyokkua/hp1-xbox-port) `main` (its PORTING sections 3q to
+3t), one commit each on `fix/engine-from-hp1`, every message naming the HP1 hash. NFSU2's tree differs from HP1's in
+places, so most hunks were ported by hand. HP1's game code and its docs were not taken.
+
+**Not taken (no such code here):** the render-target view-cache fix `8cc011f` (NFSU2's renderer has no alpha-1 view
+cache) and the PGRAPH clear latch with its DPC-busy count (`eea72c2`, `70c74f8`, `12c5fef`, the DPC part of `2b6ec69`):
+NFSU2 has no `RECOMP_PB_CLEAR_LATCH` path and no `xbox_Nv2aDpcBusy`. The display-poll pool of `af9ef4d` (NFSU2 has no
+`apple_display_native_pixels`). HP1's per-call flag hand-over (`g_call_*`): NFSU2's lifter has none, so its register
+block (`recomp_cpu.h`) holds 32 names, not 39.
+
+**Lifter** (`19dab98`, `08be93c`, `7c53c8f`, `0f203f3`, tests `afb031a`): `movsx` from `bp`/`sp`, one-operand
+`mul`/`imul` at byte and word width, shift counts masked to 5 bits, `idiv`'s dividend without a signed shift, `div`/`idiv`
+read the divisor before the dividend is written and divide at 8/16 bits, a zero divisor or an overflowing quotient is
+reported (`recomp_div_fault`, in `nfsu2_hooks.c`: first, 10th, 100th... hit per site; `RECOMP_UNIMPL_TRAP=1` stops there)
+and goes on with quotient 0 or the low bits, `mul`/`imul` set CF/OF where a branch reads them, zero-count shifts keep the
+flags. The 11 lifter tests broken since registers moved into locals run again (shared C stand-ins). Lifter and tool tests:
+554 passed and 11 failed on master; 594 pass and 182 subtests on the branch. In the relift: 674 divide sites (458
+`idiv`, 216 `div`), none with the divisor in EAX/EDX and none at 8/16 bits; 198 `mul`/`imul` sites whose CF/OF a branch
+reads; one `movsx` from `bp` (`sub_00282E70`); two byte `imul` (DSOUND). No divide fault was reported in any run.
+
+**Guest registers in one thread-local block** (`1abacd5`, `8902b9c`, `7cabae0`): `recomp_cpu.h` holds the registers in
+one `RecompCpu` per thread; a lifted function takes its address once. The translator `#undef`s the names a function
+keeps in locals and defines them back before its closing brace (`_unmacro_localized`) and copies `recomp_cpu.h` into the
+lift; `tools/build_release.sh` lifts again when the lift's copies of the two headers are not the engine's. The extern
+register declarations of `nfsu2_main.c` and `nfsu2_hooks.c` are gone. Initial values as before (`fs_base` the main TIB,
+x87 control word `0x037F`, condition code `0x4000`). Relift: 19,839 functions, 5 stubs, 0 real code (as master); the
+binary is 19.8 MB (25.0 MB), and its TLV look-ups (`blr` in the disassembly) fell from 135,947 to 26,001.
+
+**Kernel and runtime:** KeTickCount moves forward only (`eed37d0`; init `b251e7e`, `2b6ec69`; a never-written slot takes the
+first sample also near the clock wrap, `dcc6dfd`); the GPU semaphore word is published atomically, written by `memcpy`
+and only inside mapped guest memory (`7319d56`, `413c153`, `6a00511`); `GlobalMemoryStatusEx` drops its Mach port
+reference (`a355bd7`, test `a5622a7`); `%lu` casts (`68b7938`); APU flags atomic and the idle frame thread re-checks every
+10 ms (`c7109e1`, `6c6afb0`); the vertex-shader culling fast form takes only constant indices inside the 192 constants
+(`9459405`); the overlay closes a second SDL open of the same pad (`af9ef4d`).
+
+**Stalls** (`47cda22` to `381c3dc`; HP1 lost 150-180 ms frames on these paths): a DPC queued by the USB controller's ISR
+runs when the ISR returns (`xbox_DpcQueueKick`, `d1489df`), not at the next vblank; the OHCI model runs a pass at once
+when the driver fills a list or acknowledges a done list and owes the periodic list per tick (`76286eb`, `517f08c`:
+`ohci.c` is byte-identical to HP1's now); `NtSetEvent`'s hand-off waits for the event's satisfied-wait count, read under
+the event's lock (`57c0ef8`, `3f8ed2a`); the guest lock turns thread cancellation off only around its wait (`5305264`);
+the kernel dispatcher reads the clock every 256th call (`29e0f48`). `RECOMP_HITCH_PROF=<file>` samples every thread's
+stack while a flip is late, `tools/hitch_report.py` symbolises it (`47cda22`, `adc0d20`, `1937534`, with a test).
+
+**Renderer** (`4bf6d4c`, for HP1's lake): PROJECT3D stages divide by q, bump-environment stages (BUMPENVMAP and
+_LUMINANCE) offset the next stage's coordinates, signed texture channels (filter bits 28-31) upload as RGBA16Float. A
+temporary counting build (not committed) over boot, menus and the proof race: 6.6 million textured stage samples, none
+in PROJECT3D, none in a bump mode, none with a signed channel. NFSU2 does not use these paths, so its pictures cannot
+change by them. The new PROJECT3D test fails without the divide (the HP1 test did not; changed after the review).
+
+**Pad replay** (`f83047e`, the NFSU2 form of HP1's steplock loader fix): `nfsu2_pad_row` checks each row (step, race step,
+36 hex digits, nothing else; unit test); a bad row, a line over 255 characters, a read error or no memory turns the
+replay off with a message; a cut-off last row is left out. The owner's recorded pad files all parse.
+
+**Same races.** The proof race (30 fps, 4:3, `NFSU2_SEED=1234ABCD`, throttle from race step 200), every race step and
+every field up to `|` but `in=`: master five times and the branch six times (`b5`, `b6` the final build with every fix below), each against
+master's first run: identical up to race step 4,631 (the end of the 200 s run; `b1` ended at 4,587, `b2` at 4,621:
+the run's time limit, not a difference). All 16 cars, the clocks and the random state agree at every step.
+
+**Same pictures.** Race shots every 300 steps (300 to 4,500, the FPS counter off), steps 300 to 3,900: master runs differ
+from each other by a mean of at most 0.049 (`m2`, `m3`, `m4` identical, `m1` apart); `b2` and `b3` (the branch with the
+register block) are identical to `m1`; `b4` and `b5` (after the review fixes) are identical to each other and differ
+from every master run by at most 0.10 (0.19 % of pixels by more than 12): a traffic-light glow behind the HUD shows in
+them and not in the master runs. Two more runs, master and the final branch build one after the other: `m5` identical to `m1`, `b6` (the same
+binary as `b5`) identical to `m2` at every step to 3,900. So the glow follows the run, not the code: every group of
+identical shots holds master and branch runs. Steps 4,200 and 4,500 differ by about 1 % between any two runs, master or
+branch. `b1`, made beside a build and a review, differs at step 300 by crowd poses only.
+
+**Frame times** (`tools/bench.sh raw30`, one run each, alternated, under the game lock): AB_TABLE
+
+**From the NFSU backport's review** (nfsu `eac49bf`, `682f8d4`, `104811d`, `9a59fff`; HP1 `332205b`, `bf8186a`, `8afd526`):
+the hand-off's waiter and wake counts hold a reference on the event (a close could free it while the setter polls); a
+signed cube texture records its signed channels for a bump stage too; the installer's `gen/.done` holds the digest of
+the lift's register headers, so a **Rebuild** from 0.2.2 (whose lift has the old register model) lifts again. The
+semaphore span cap is the same fix as this branch's own (below).
+
+**Codex review** (gpt-6.2-sol, high), fixed: a pad row without a race step read as race step 0 (`strtol` read no
+number as 0; test); the GPU semaphore bounds check took the tiled window's full length, but its view is mapped at most
+the contiguous window's length; the PROJECT3D test passed with the old shader; a lift stopped between the headers and
+the C was not lifted again (`engine/gen/.lift-done`). Open, in shared code (HP1 has the same), not changed here:
+- a variable-count shift whose count is zero keeps the old flags, but a later reader takes them as the shift's: right
+  when the setter before it leaves a result (and, or, add, sub), wrong after `cmp`/`test`. Checked in NFSU2's lift: every
+  such read follows an `or` or `add` (five, all in `sub_0017D350`), so NFSU2 is exact; master was wrong for all of them;
+- a zero-time poll that takes a manual-reset event's signal also moves its wake count and can end `NtSetEvent`'s
+  hand-off early; the hand-off is a 2 ms courtesy, the waiter still wakes by the event;
+- KeTickCount at the 49.7-day wrap: a writer that sampled `0xFFFFFFFF` and stalled can overwrite `0`, which the
+  publisher reads as unwritten;
+- the flag-liveness walk is recursive: a function with over 1,000 flag-keeping branches in a row would stop the lift
+  with `RecursionError` (none in NFSU2; the lift ran to its end);
+- packed bump formats (V8U8, L6V5U5) still decode to the fallback colour, signed cube maps and render-target aliases
+  skip the sign handling (unused by NFSU2, above).
+
+Not verified: the owner's recorded drive (`NFSU2_PAD_REPLAY`, 60 fps) was not replayed on this branch; Career, Xbox Live
+screens and rumble were not played; no play test yet.
+
 ## Performance
 
 Measured on 2026-12-16 ([settings-audit.md](settings-audit.md) section 4) on a MacBook Pro M1 Pro, macOS 27, the
