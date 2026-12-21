@@ -12,7 +12,7 @@ game's facts with their addresses). Method, platform and engine notes: the porti
 The engine, overlay, installer and tools are those of the sibling NFS Underground port
 (https://github.com/sanyokkua/nfsu-xbox-port, `e5b7d5d`); a fix there is usually a fix here, and the other way round.
 
-## Status (0.2.3 unreleased, 2026-12-21)
+## Status (0.2.3 released, 2026-12-21)
 
 | Area | Status |
 |---|---|

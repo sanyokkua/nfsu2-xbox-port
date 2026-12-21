@@ -9,7 +9,7 @@
 [Known issues](#known-issues-and-limits) · [How it works](#how-it-works) · [Build from source](#build-from-source) ·
 [Changelog](CHANGELOG.md)
 
-**Version 0.2.3** (unreleased). Experimental, worked on when time allows; **not actively supported**.
+**Version 0.2.3.** Experimental, worked on when time allows; **not actively supported**.
 
 ## Contents
 
@@ -57,7 +57,7 @@ On top of the original it adds what makes it play well on a Mac:
 - **Controllers and keyboard**: any controller macOS knows; the keyboard, with keys you can change.
 - **An installer app** that reads your disc image, builds the game and can rebuild or remove it later, keeping your saves.
 
-Status of 0.2.3 (unreleased; the game as in 0.2.1), on an M1 Pro with macOS 27 (checked with scripted input and four play tests with a pad; the evidence is in
+Status of 0.2.3 (the game as in 0.2.1), on an M1 Pro with macOS 27 (checked with scripted input and four play tests with a pad; the evidence is in
 [docs/PORTING.md](docs/PORTING.md)):
 
 | Area | Status |

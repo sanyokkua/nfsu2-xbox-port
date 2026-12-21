@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.3 (unreleased)
+## 0.2.3 (2026-12-21)
 
 Shared engine fixes from the Harry Potter 1 Xbox port ([hp1-xbox-port](https://github.com/sanyokkua/hp1-xbox-port)):
 the lifter, the guest kernel, the USB pad path, the renderer and the build. Races come out exactly as in 0.2.2 (step logs
