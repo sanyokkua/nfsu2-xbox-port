@@ -438,6 +438,9 @@ static void test_ke_tick_publish(void)
     CHECK(t == 0x90000000u);
     ke_tick_publish(&t, 0x90000000u - 5);      /* a sample a few ms stale still does not */
     CHECK(t == 0x90000000u);
+    t = 0;                                     /* never written, host clock in the minute before the wrap: */
+    ke_tick_publish(&t, 0xFFFFFFFFu - 30000u); /* the first sample lands (it looked 30 s stale against the zero) */
+    CHECK(t == 0xFFFFFFFFu - 30000u);
 }
 
 int main(void)
