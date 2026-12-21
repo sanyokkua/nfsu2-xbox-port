@@ -9,6 +9,9 @@ volatile int nv2a_vk_scale_pct, nv2a_vk_cube_maps, nv2a_vk_fxaa, nv2a_vk_aniso, 
 
 #include <unistd.h>
 
+static int s_first = 5;                  /* the settings menu's first-run step (nfsu2_options.cpp): 4x until a test sets it */
+int nfsu2_scale_first_choice(void) { return s_first; }
+
 static int s_every_frame = -1;           /* what the options last asked of the title's face schedule (nfsu2_hooks.c) */
 void nfsu2_refl_faces_every_frame(int on) { s_every_frame = on; }
 
@@ -35,6 +38,18 @@ int main(void)
     CHECK(!strcmp(nfsu2_row_text(0), "On") && !strcmp(nfsu2_row_text(1), "4x") && !strcmp(nfsu2_row_text(2), "On"));
     CHECK(!strcmp(nfsu2_row_text(3), "16x") && !strcmp(nfsu2_row_text(4), "On"));
     nv2a_vk_scale_pct = 0;                  /* as at process start, for the RECOMP_GL_SCALE case below */
+
+    /* no scale saved: the settings menu's first-run step (the display's best, capped); a bad answer changes nothing */
+    s_first = 4;
+    nfsu2_options_load();
+    CHECK(!strcmp(nfsu2_row_text(1), "3x") && nv2a_vk_scale_pct == 300);
+    s_first = 42;
+    nfsu2_options_load();
+    CHECK(!strcmp(nfsu2_row_text(1), "3x"));
+    s_first = 5;
+    nfsu2_options_load();
+    CHECK(!strcmp(nfsu2_row_text(1), "4x"));
+    nv2a_vk_scale_pct = 0;
 
     /* no file, RECOMP_GL_SCALE=2.4: the row shows 2.5x, the renderer keeps following the variable */
     setenv("RECOMP_GL_SCALE", "2.4", 1);
@@ -100,6 +115,10 @@ int main(void)
     CHECK(nfsu2_option_get(0) == 1 && nfsu2_option_get(1) == 1 && nfsu2_option_get(2) == 0);
     CHECK(nfsu2_option_get(3) == 3 && nfsu2_option_get(4) == 0);
     CHECK(nv2a_vk_scale_pct == 150 && nv2a_vk_aniso == 8 && nv2a_vk_square == 0 && nv2a_vk_cube_maps == 1);
+    s_first = 7;                            /* a saved scale wins over the first-run step */
+    nfsu2_options_load();
+    CHECK(nfsu2_option_get(1) == 1 && nv2a_vk_scale_pct == 150);
+    s_first = 5;
     put_file("fxaa=2\nsquare=0abc\n");                     /* "2" is on, "0abc" is off */
     nfsu2_options_load();
     CHECK(nfsu2_option_get(2) == 1 && nfsu2_option_get(4) == 0);

@@ -49,7 +49,7 @@ Default `=` original means the default is what the Xbox game did. **Order** is "
 | Row (key) | Choices, default, order | Code | Proof | Default vs original; cost and risk | Status |
 |---|---|---|---|---|---|
 | Display mode (`NFSU2_FULLSCREEN`) | Window, **Full Screen**; rising | `apply_display` -> `overlay_request` -> host full screen on the main thread | the same host code as NFSU1 0.2.0 (proven there, with a fix); here every run used `NFSU2_FULLSCREEN=0` and drew into a 960x540 window (drawable 1920x1080). Not switched live in this audit | = original (the Xbox filled the TV) | partly: not switched in this game |
-| Resolution Scale (`nfsu2x_options.txt` `scale=`, game-owned, also Options > Video) | 1x, 1.5x, 2x, 2.5x, 3x, **4x**, 5x, 6x, 7x, 8x; rising | `nfsu2_options_game.c: apply_scale` -> `nv2a_vk_scale_pct` | bench (section 4): GPU p50 2.4 ms (1x), 4.2 (2x), 7.5 (3x), 10.8 (4x), 13.4 (6x), 21.7 (8x); Metal memory 336, 364, 415, 481, 696, 969 MB; whole-game footprint 347 MB (1x), 520-540 (4x), 780-820 (6x), 1,198 (8x). 1x to 6x hold 30.0 fps; 8x 29.4 fps (p99 63 ms, 43 late flips and 68 vblanks given up per run: the game runs about 2 % slower). Drawing only: proven in `step-lock-30.md` (1x / 4x identical) and PORTING 17; this audit's runs all at 4x. **Live** (`audit-live` o1, o2): 4x -> 3x -> 4x, log `resolution scale 300%` then `400%`, edge 3.447 -> 3.389 -> 3.490 | not the original (1x): sharper. Help's speed line replaced with these numbers ("6x still holds the game's 30 fps and 8x does not (about 29.4)"; "8x: about 1.2 GB for the whole game"); it said NFSU1's "6x holds 30 and 4x holds 60" | proven (5x, 7x not benched; 60 fps above 1x only in the owner's play test 2026-12-17: 3x a steady 60, 4x about 30 in thick tyre smoke, 5x and 7x below 60 more often; "Movies stay as they were" not checked) |
+| Resolution Scale (`nfsu2x_options.txt` `scale=`, game-owned, also Options > Video) | 1x, 1.5x, 2x, 2.5x, 3x, 4x, 5x, 6x, 7x, 8x; rising; each choice names its size and tier; **first start: the display's best step, at most 6x** (section 11; 4x when the display is unknown) | `nfsu2_options_game.c: apply_scale` -> `nv2a_vk_scale_pct` | bench (section 4): GPU p50 2.4 ms (1x), 4.2 (2x), 7.5 (3x), 10.8 (4x), 13.4 (6x), 21.7 (8x); Metal memory 336, 364, 415, 481, 696, 969 MB; whole-game footprint 347 MB (1x), 520-540 (4x), 780-820 (6x), 1,198 (8x). 1x to 6x hold 30.0 fps; 8x 29.4 fps (p99 63 ms, 43 late flips and 68 vblanks given up per run: the game runs about 2 % slower). Drawing only: proven in `step-lock-30.md` (1x / 4x identical) and PORTING 17; this audit's runs all at 4x. **Live** (`audit-live` o1, o2): 4x -> 3x -> 4x, log `resolution scale 300%` then `400%`, edge 3.447 -> 3.389 -> 3.490 | not the original (1x): sharper. Help's speed line replaced with these numbers ("6x still holds the game's 30 fps and 8x does not (about 29.4)"; "8x: about 1.2 GB for the whole game"); it said NFSU1's "6x holds 30 and 4x holds 60" | proven (5x and 7x at the defaults in section 11; 60 fps above 1x only in the owner's play test 2026-12-17: 3x a steady 60, 4x about 30 in thick tyre smoke, 5x and 7x below 60 more often; "Movies stay as they were" not checked) |
 | Picture (`NFSU2_SCREEN`, also Options > Video) | 4:3, **16:9**, Screen; rising (narrow to the display's own) | host `nfsu2_picture_set` -> `xbox_video_aspect`; `nfsu2_hooks.c: picture_frame` (projection, 2D, HUD) | 4:3 log `picture 4:3: 1.333`, `[picture] 1.333: the title's 4:3`; Screen `1.547: the title's widescreen rules at this shape`, HUD packages moved for that shape. Presented frames at race step 1000: 4:3 pillarboxed, Screen wider than 16:9 with thin bars, the race display (laps, standings, minimap, speedometer) whole in all three and moving with Picture (`shots/audit-pic43`, `audit-picscr`). Against 16:9: diff 11.90 (4:3), 7.87 (Screen). **Drawing only: identical** 4:3 / 16:9 / Screen (4,774-4,775 race steps, all cars) | = original at 4:3 ... the title's own 16:9 at 16:9. Bench: GPU 2.4 / 2.4 / 2.5 ms at 1x, no cost | proven. **Live** (`audit-live` o3, o4): 16:9 -> 4:3 -> 16:9 in a paused race, log `picture 4:3: 1.333`, the race HUD moved with it, diff 16.46 between the two |
 | Wide view (`NFSU2_WIDE_VIEW`) | **Game's own**, Hor+; original first and the default | `apply_wide_view` -> `nfsu2_wide_view`; `nfsu2_hooks.c` scales the view's angle word for `sub_000A33F0` | log `wide view: the title's own (Vert-)` vs `Hor+ (the 4:3 vertical angle at every shape)`; presented frame diff 23.95 / 45 % at 16:9 (Hor+ shows more at the sides, the car smaller). Identical over 4,774 race steps on the test route, but **not drawing only**: the owner's recorded drive (2026-12-16, 9,327 race steps at 60 fps) replayed under Hor+ parts from itself between Picture Screen (1.547) and 16:9 at race step 4,535; under Game's own both shapes give the same race (they part from the Hor+ runs at step 2,509). A traffic car's position differs in its last bits first | Game's own is the default (the original). Hor+ stays a choice; its help says races can come out slightly different (owner's decision 2026-12-16: not a physics change) | proven; **live** (o5, o6): Game's own -> Hor+, diff 23.15 / 43 % |
 | Show FPS (`NFSU2_FPS_COUNTER`) | **Off**, On; rising | `apply_fps_counter` -> `nv2a_mtl_fps_overlay` | the shared renderer's counter, proven in NFSU1; `[fps-counter]` lines in every run with `RECOMP_FPS_LOG` (60 in the front end, 30 in races). Help corrected: green from 29 (the code's rule), not "30 and above" | = original | proven live (o7, o8: On -> Off, diff 0.29, the counter in the corner) |
@@ -218,3 +218,51 @@ runs made while another game or a build ran beside them differed in a few car-re
 change from the backport (the step logs of those runs were identical too).
   The renderer fixes change nothing in this game's race picture. AA, Effects and Gamma Modern/Warm run after it in
   post code the backport does not touch (the scan-out ramp aside, identity here); they were not compared again.
+
+## 11. Overlay and installer of the HP1 port (0.2.3, 2026-12-21)
+
+What `docs/PORTING.md` section 37 changes, row by row.
+
+- **Mouse pointer** (the menu itself, no row): hidden over the game at once, shown while the menu is open
+  (`sdl2_key_test`; in the running game, full screen, a still mouse, the app in front: none at 5 s, the pointer over the
+  menu at 9 s, none after it closed at 13 s). The bug did not show with master's build on this Mac either, so there is
+  no before/after here (PORTING 37).
+- **Resolution Scale, labels and help:** each choice reads "<step>  <W>×<H>  <tier>" from the base 640×480 (Square
+  Pixels: the Picture's width, 853 at 16:9), e.g. "5x  4267×2400  4K", "1.5x  1280×720  HD"; the help names the chosen
+  step's tier and the best step for the display the window is on. Seen in the running game (full screen, 3456×2234:
+  "5x = 4267×2400 (4K UHD 2160p). This is the best step for this display (3456×2234 pixels): the smallest step that fills
+  its 1944 lines."; after a step right "6x  5120×2880  4K" with "Steps above it only smooth edges, at a cost"). The
+  values (`scale=100` ... `800`) are unchanged. `nfsu2_table_test`: labels at 4:3 and 16:9, Square Pixels on and off,
+  the help at the best step, above it, with no display, and (with a cap below 5) above the cap.
+- **Resolution Scale, first start:** with no `scale=` in `nfsu2x_options.txt` the game starts at the display's best step,
+  at most 6x (`GAME_SCALE_SMOOTH_MAX`, the table below). A fresh install on the 16" M1 Pro (3456×2234) logs
+  `display native pixels 3456x2234` and `resolution scale 500%` and writes no `scale=`; a 0.2.2 install with `scale=300`
+  kept 3x after the update. `nfsu2_options_test`: a saved step wins over the first-run step.
+- **Reset all settings** sets the row to the same first-run step (`nfsu2_table_test`: the row's default and the game's
+  first-run step agree after a later display read).
+- **Same races:** the seeded proof race at the menu's defaults (`def4`, 30 fps) with master's build and this branch at
+  4x and 5x: every field up to `|` but `in=` identical over 1,937 race steps.
+
+### Resolution Scale cap
+
+The seeded proof race (`NFSU2_SEED=1234ABCD`, `NFSU2_PAD_STEPS=200:rt:6000`, about 65 s) at the menu's defaults
+(16:9, Square Pixels, Anti-Aliasing, 16x anisotropic, Detail Distance 4x; `tools/bench.sh def4` ... `def7`) in a
+1280×720 window, **30 fps** (the default rate: pass = p99 at most 34 ms and no second under 28 fps), branch
+`ux/overlay-installer-sync` on the 16" M1 Pro, 2026-12-21, each run under the game lock and started only with no other
+game running and the CPU at least 75 % idle. Seconds and p99 from the kept frame log (`BENCH_KEEP_LOG`).
+
+| Step (size at 16:9) | Run | Load | fps | p99 ms | Slowest second | Seconds under 28 | GPU p50 / p99 ms | Pass |
+|---|---|---|---|---|---|---|---|---|
+| 4x (3413×1920) | 1 | 2.9 | 30.02 | 33.70 | 29 | 0 | 13.6 / 19.2 | yes (one 69 ms frame) |
+| 5x (4267×2400) | 1 | 2.5 | 30.02 | 33.48 | 29 | 0 | 13.6 / 16.9 | yes |
+| 6x (5120×2880) | 1 | 2.8 | 30.02 | 33.48 | 30 | 0 | 17.1 / 20.2 | yes |
+| 6x | 2 | 5.6 | 30.02 | 33.67 | 29 | 0 | 18.0 / 20.8 | yes (one 94 ms frame) |
+| 7x (5973×3360) | 1 | 5.2 | 28.25 | 64.64 | 15 | 15 | 36.5 / 76 | no |
+| 7x | 2 | 3.7 | 22.27 | 165.4 | 7 | 26 | | no (CPU only 71 % idle during the run) |
+
+**Cap: 6x** (`GAME_SCALE_SMOOTH_MAX 6`). Not clean: both 7x runs had other work on the Mac (another session's game
+started during run 1; a build during run 2); a quiet 7x run was not obtained on the shared test Mac. The earlier quiet
+bench (section 4) points the same way: raw 8x (5120×3840, 19.7 MP, about the 20.1 MP of 7x at 16:9 with Square Pixels)
+ran 29.43 fps with p99 63 ms. The proof race at 4x and 5x is identical to master's (above), so the first-run step does
+not change the race.
+

@@ -9,7 +9,7 @@
 [Known issues](#known-issues-and-limits) · [How it works](#how-it-works) · [Build from source](#build-from-source) ·
 [Changelog](CHANGELOG.md)
 
-**Version 0.2.2** (2026-12-20). Experimental, worked on when time allows; **not actively supported**.
+**Version 0.2.3** (unreleased). Experimental, worked on when time allows; **not actively supported**.
 
 ## Contents
 
@@ -57,7 +57,7 @@ On top of the original it adds what makes it play well on a Mac:
 - **Controllers and keyboard**: any controller macOS knows; the keyboard, with keys you can change.
 - **An installer app** that reads your disc image, builds the game and can rebuild or remove it later, keeping your saves.
 
-Status of 0.2.1, on an M1 Pro with macOS 27 (checked with scripted input and four play tests with a pad; the evidence is in
+Status of 0.2.3 (unreleased; the game as in 0.2.1), on an M1 Pro with macOS 27 (checked with scripted input and four play tests with a pad; the evidence is in
 [docs/PORTING.md](docs/PORTING.md)):
 
 | Area | Status |
@@ -68,7 +68,7 @@ Status of 0.2.1, on an M1 Pro with macOS 27 (checked with scripted input and fou
 | Career, saves | works: Career races, shops and garage played, saved and loaded in the play tests |
 | Controller and keyboard | played with a pad in the play tests; keyboard checked with scripted input |
 | Settings menu | every row proven or marked in the running game: [docs/settings-audit.md](docs/settings-audit.md) |
-| Installer | install, Stop, Rebuild, Remove and the update from 0.1.5 checked headless from the DMG; the window's choose and update screens seen |
+| Installer | 0.2.3: install and the update from 0.2.2 (saves and settings kept) checked headless from the DMG; Stop, Remove and the update from 0.1.5 checked on 0.2.1; the window's choose and update screens seen |
 
 Only the **USA Xbox disc** works (the European and Japanese editions have another program). Only Apple Silicon Macs.
 
@@ -80,8 +80,8 @@ Only the **USA Xbox disc** works (the European and Japanese editions have anothe
 | A circuit race; Picture "Screen" fills a 16:10 window | Free roam at the start of the Career |
 | ![The game's Options > Video with the port's three rows](docs/screenshots/game-options-video.jpg) | ![The game's own 16:9 next to Hor+](docs/screenshots/wide-view.jpg) |
 | The game's own Options > Video: Resolution Scale, Picture, Car Reflections | Wide view: the game's own 16:9 (left) and Hor+ (right), same place |
-| ![The settings menu over a paused game](docs/screenshots/settings-menu.jpg) | |
-| The settings menu (F1, Cmd+, or Back + Start), opened in free roam: the game pauses | |
+| ![The settings menu over a paused game](docs/screenshots/settings-menu.jpg) | ![Resolution Scale with size, tier and the best step for this display](docs/screenshots/settings-scale.jpg) |
+| The settings menu (F1, Cmd+, or Back + Start), opened in free roam: the game pauses | Resolution Scale: each step's size and tier, and the best step for this display (0.2.3, 16" MacBook Pro) |
 
 Taken on an M1 Pro from test runs (a window, Resolution Scale 4x unless the shot says otherwise); the menu from the owner's play test (full screen, 5x).
 
@@ -98,7 +98,7 @@ Taken on an M1 Pro from test runs (a window, Resolution Scale 4x unless the shot
 
 ## Install
 
-1. **Download** `NFS-Underground-2-0.2.2.dmg` from [Releases](https://github.com/sanyokkua/nfsu2-xbox-port/releases/latest),
+1. **Download** `NFS-Underground-2-0.2.3.dmg` from [Releases](https://github.com/sanyokkua/nfsu2-xbox-port/releases/latest),
    open it. **NFS Underground 2 Installer** runs right from the disk image: copying it to Applications is not
    needed. It is not a launcher: once the game is installed you can delete it; open it from the DMG again to update or
    remove the game.
@@ -129,7 +129,7 @@ The app's icon is made from the game's own title image on your disc.
 
 ### Update from 0.1.x
 
-Open the new installer. It finds the earlier install and offers **Rebuild with 0.2.2**; it does not ask for the disc again.
+Open the new installer. It finds the earlier install and offers **Rebuild with 0.2.3**; it does not ask for the disc again.
 
 - **Saves:** 0.1.x kept the game's saves in `game/UDATA` (and `game/TDATA`). The game now keeps them in
   `saves/xboxrecomp/UDATA` and `TDATA`. Rebuild **copies** them there: the old files stay where they were, and a save that is
@@ -187,7 +187,8 @@ Keys can be changed in the settings menu (Controls: choose a control, press Acce
 | Close | **B** on the sections | Esc on the sections |
 
 The menu has three parts (sections, a section's settings, the Exit Game / Close Menu buttons); a frame shows which one
-you are in. The mouse pointer is hidden over the game and shows while the menu is open.
+you are in. The mouse pointer is hidden over the game, at once (also with a still mouse, after a switch to full screen
+or Cmd+Tab back), and shows while the menu is open.
 
 - **In a race the game pauses** behind the menu, on its own pause menu; choose Resume Race (or press Start) to drive on, as
   on the Xbox. During the race intro, in the game's own pause menu and outside a race the game is left as it is.
@@ -200,7 +201,7 @@ you are in. The mouse pointer is hidden over the game and shows while the menu i
 | Section | Setting | Choices (default in bold) |
 |---|---|---|
 | Graphics | Display mode | Window, **Full Screen** (F11 also switches it, for this run) |
-| | Resolution Scale | 1x, 1.5x, 2x, 2.5x, 3x, **4x**, 5x, 6x, 7x, 8x. On an M1 Pro 6x still holds the game's 30 fps; 8x does not (about 29.4: the game runs about 2 % slower). With the 60 fps tweak, 3x is the most stable |
+| | Resolution Scale | 1x, 1.5x, 2x, 2.5x, 3x, 4x, 5x, 6x, 7x, 8x; each choice shows its size and tier ("5x  4267×2400  4K"), the help the best step for your display. **First start: the best step for your display, at most 6x** (below). On an M1 Pro 6x still holds the game's 30 fps; 7x and 8x drop below it (the game then runs slower). With the 60 fps tweak, 3x is the most stable |
 | | Picture | 4:3 (the Xbox's), **16:9**, Screen (your display's shape, up to 16:9: no bars on a 16:10 Mac). Never cut |
 | | Wide view | **Game's own** (the Xbox's 16:9: the 4:3 width with less above and below), Hor+ (the 4:3 height with more at the sides; races can come out slightly different). Only at 16:9 and Screen |
 | | Show FPS | **Off**, On (also **Cmd+Option+F**): frames shown each second on top, the slowest frame of that second in milliseconds below |
@@ -219,6 +220,12 @@ you are in. The mouse pointer is hidden over the game and shows while the menu i
 | Tweaks | 60 fps | **Off** (the Xbox's 30 fps), On (changes the game: the cars take about 3 to 6 % longer to reach 60 and 100 km/h) |
 | Other | Game files, Saves, Logs | open the folder in Finder (behind the game; the menu says so) |
 | | About, Reset all settings | |
+
+**Resolution Scale on the first start** follows your display: the smallest step whose picture has as many lines as the
+display's own pixels in a 16:9 picture (1x is 853×480 at 16:9, 640×480 at 4:3), but never above 6x, the highest step
+that held the game's 30 fps in the busiest part of the test race on an M1 Pro. A 1080p display starts at 2.5x, a
+1440p display or a 13" MacBook Air at 3x, a 16" MacBook Pro at 5x, a 5K display at 6x; a 6K or 8K display also starts at 6x. A step you chose yourself (in the menu or in
+Options > Video, also in 0.2.2) is kept; **Reset all settings** goes back to the display's step.
 
 Resolution Scale, Picture and Car Reflections are also rows of the game's own **Options > Video**; changing them in either
 place changes both. Anti-Aliasing, Anisotropic Filtering and Square Pixels are in the settings menu only. The game's own
@@ -323,6 +330,9 @@ To back up your progress, copy `saves/`. To remove the game, use **Remove** in t
   Hor+ is a choice; the game's own view is the default.
 - **Detail Distance** moves the model swaps farther out (seen on a taxi ahead in a race), but objects still swap to
   simpler models in the distance, as on the Xbox; only a few places were compared.
+- **The first-start Resolution Scale** reads the display the game opens on, before the settings: it assumes the default
+  16:9 Picture, and it is not worked out again when the window moves to another display (the help follows the display).
+  Measured on one M1 Pro; a slower Mac can need a lower step.
 - **Performance was measured on one M1 Pro.** Resolution Scale above 4x needs a fast Mac; with the 60 fps tweak, 4x and up
   drop below 60 in thick tyre smoke there (see [Performance](#performance)).
 - **Settings checked only in part** ([docs/settings-audit.md](docs/settings-audit.md)): Display mode, Show FPS, Master

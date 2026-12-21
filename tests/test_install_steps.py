@@ -331,5 +331,31 @@ class DiscStepOnRebuild(Base):
         self.assertTrue(out[0].startswith("ERROR ") and "Reinstall" in out[0])
 
 
+
+class DiscCheck(Base):
+    """step_disc on install: the probe's answer again (the player may have swapped the file since it was chosen)."""
+
+    def probe(self, answer):
+        kit = os.path.join(self.t, "kit")
+        write(os.path.join(kit, "bin", "probe"), "import sys\nprint(%r)\n" % answer)
+        return dict(self.env, PORT_KIT=kit, PORT_SOURCE=os.path.join(self.t, "disc.iso"), PORT_MODE="install")
+
+    def test_the_chosen_game_passes(self):
+        env = dict(self.probe('{"verdict": "ok", "game_id": "nfsu2"}'), PORT_GAME="nfsu2")
+        rc, out = bash("step_disc", env)
+        self.assertEqual(rc, 0, out)
+
+    def test_another_game_on_the_same_path_is_refused(self):
+        env = dict(self.probe('{"verdict": "ok", "game_id": "other"}'), PORT_GAME="nfsu2")
+        rc, out = bash("step_disc", env)
+        self.assertEqual(rc, 1)
+        self.assertTrue(out[-1].startswith("ERROR This disc image now holds another game"), out)
+
+    def test_a_bad_verdict_says_the_probes_message(self):
+        env = dict(self.probe('{"verdict": "wrong_game", "game_id": "", "message": "Not this one."}'), PORT_GAME="nfsu2")
+        rc, out = bash("step_disc", env)
+        self.assertEqual((rc, out[-1]), (1, "ERROR Not this one."))
+
+
 if __name__ == "__main__":
     unittest.main()

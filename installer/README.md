@@ -14,7 +14,7 @@ section 2.
 | `Sources/InstallerCore/` | Everything except the windows: config, probe result, line protocol, manifest and `paths.ini`, rollback, changelog list, the screen state machine (`InstallerModel`), `ProcessRunner`, `InstallerSession` (probe, install, remove), `HeadlessRunner`. |
 | `Sources/InstallerApp/` | The SwiftUI app: one window, one view per screen. `main.swift` runs the headless runner when `NFSU2_NO_UI=1`. |
 | `tests/` | Swift Testing tests. `tests/fixtures/` holds a fake probe and fake install scripts that only create small files (no game data). |
-| `installer.json` | This port's config (below). |
+| `installer.json` | This port's config (schema 2, one game `nfsu2`; below). |
 | `probe.py` | This port's probe (Python 3.9 standard library, read-only): reads the image in place with `mac/xdvdfs.py` and checks `default.xbe` with `mac/xbe_check.py`. In the DMG it is `kit/bin/probe`. |
 | `install_steps.sh` | This port's install script (line protocol): one function per step, the 0.1.x update (saves, settings), the app swap. In the DMG it is `kit/bin/install_steps.sh`. |
 | `install_steps.example.sh` | The kit's example script, kept for reference. |
@@ -24,8 +24,26 @@ section 2.
 The scripts' own tests are in the repository's `tests/` (`test_probe.py`, `test_install_steps.py`, `test_copy_disc.py`,
 `test_xdvdfs.py`, `test_build_game.py`): `python3 -IB -m unittest discover -s tests -p 'test_*.py'`.
 
+## One installer, several games (schema 2)
+
+`installer.json` schema 2 keeps the installer-wide fields at the top (`title`, `prefix`, `platform`, `version`,
+`bundle_id`, `accepts`, `probe`, `install`, `steps`) and lists the games in `games[]`: `id`, `title`, `prefix`,
+`bundle_id`, optional `targets` (default: `/Applications/{title}.app` and `~/Library/Application Support/{title}/game`,
+`saves`, `logs`, where `{title}` is the game's title), `space_needed_mb`, optional `legacy_install`. A schema 1 file
+(one game, targets at the top) is read as a list of one game, so single-game ports need no change.
+
+- The probe is the installer's. It prints `game_id` (a `games[].id`); the app takes that game's targets, player folder,
+  `install.json`, `paths.ini` and legacy marker. Remove and Rebuild act on one game and never touch another's folders.
+  A probe answer `not_ready` (a known game whose port is not finished) is refused with its message.
+- The install script gets `PORT_GAME=<id>` (not set for a schema 1 config).
+- With several games installed, the app starts on a list with Rebuild, Remove and Info per game, and Install another
+  game. Headless: `<PREFIX>_GAME=<id>`. An install takes the game from the probe (a `<PREFIX>_GAME` naming another game
+  is exit 2); Rebuild and Remove need it unless exactly one game is installed.
+
 ## This port's config
 
+- Schema 2 with one game, `nfsu2` (app bundle id `io.github.sanyokkua.nfsu2`, the 0.2.2 app's), so the app, the player
+  folder and the records of a 0.2.2 install stay the same; the probe prints `game_id` `nfsu2`.
 - `title` "NFS Underground 2", `prefix` `NFSU2`, `platform` Xbox, `version` the same as `VERSION` (`tools/make_dmg.sh`
   refuses a mismatch). Accepts `.iso`, `.xiso`, `.bin`, `.cue` and folders.
 - Steps (weights set the overall bar): Check Command Line Tools, Check the disc, Copy game files, Translate the game code

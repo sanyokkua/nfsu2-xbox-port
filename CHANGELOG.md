@@ -15,6 +15,18 @@ installer's **Rebuild**; saves and settings stay.
   returns (not at the next vblank), the USB controller serves new work at once, and an event set hands over to the waiting
   thread by its wake count. HP1 lost 150 ms at times on these paths; NFSU2's frame times are in PORTING section 36.
 - Races and pictures are unchanged: the seeded race is identical to 0.2.2 step by step.
+- **The mouse pointer is hidden over the game at once**: at the start, after a switch to full screen, after Cmd+Tab back
+  and when the settings menu closes, even with the mouse still. It shows only while the settings menu is open. (In the HP1
+  port a still pointer stayed in the middle of the screen until the mouse moved; this port had the same code.)
+- **Resolution Scale names each step's picture**: "5x  4267×2400  4K" (the size at the current Picture and Square
+  Pixels, and its tier: SD, HD, Full HD, 2K, 4K), and the help says which step is best for your display ("This is the
+  best step for this display (3456×2234 pixels): the smallest step that fills its 1944 lines").
+- **The first start picks the Resolution Scale for your display**: the best step for its native pixels, at most
+  6x (the highest step that held the game's 30 fps in the proof race on an M1 Pro). Before, every Mac started at 4x.
+  A scale you chose yourself is kept (also from 0.2.2), and Reset all settings goes back to the display's step.
+- The window is called "NFS Underground 2" (it was "NV2A (Metal)").
+- **Installer**: the porting kit's latest installer app (the one of the Harry Potter 1 port), the same in every Xbox
+  port. Rebuild from 0.2.2 keeps the app, the folders, the saves and the settings.
 
 ### Technical
 
@@ -33,6 +45,19 @@ installer's **Rebuild**; saves and settings stay.
   again (0.2.2's lift does not link against the new register block).
 - `tools/build_release.sh` lifts again when the lift's register headers differ from the engine's or the last lift did not
   finish.
+- Settings menu: the kit overlay of hp1-xbox-port 39ef497 (`overlay/` byte-identical): `overlay_host_cursor` (the host
+  hides the pointer with `[NSCursor setHiddenUntilMouseMoves:]`, again after the window gains focus, changes size or is
+  shown), `overlay_host_display_pixels` (the display mode macOS flags native, read before the settings and once a
+  second), `core/resolution_scale.*`, `overlay_set_stick_range`, `sdl2_key_test` in ctest.
+- Resolution Scale row (`nfsu2_options.cpp`): base 640×480, widened to the Picture's shape with Square Pixels (853×480
+  at 16:9: a 5x frame dump is 4267×2400); the ten steps (1.5x and 2.5x too) keep their values. First-run step:
+  `nfsu2_scale_first_choice()`, worked out once per run and used by the menu's default, the game's option load (when
+  `nfsu2x_options.txt` has no `scale=`) and Reset all; the cap is `GAME_SCALE_SMOOTH_MAX` in `engine/CMakeLists.txt`
+  (settings audit, "Resolution Scale cap"). `RECOMP_NOTCH=0` works as `NFSU2_NOTCH=0`.
+- Installer: `installer.json` schema 2 with one game `nfsu2` (the 0.2.2 app's bundle id, title and folders); the probe
+  prints `game_id`; the disc step refuses a disc that now holds another game than `PORT_GAME`. Swift tests 136, Python
+  tests 126.
+- `tools/bench.sh` stages `def1` .. `def8`: the menu's defaults at each scale step.
 
 ## 0.2.2 (2026-12-20)
 

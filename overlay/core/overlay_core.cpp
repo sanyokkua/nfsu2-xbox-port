@@ -933,6 +933,9 @@ __attribute__((weak)) void overlay_host_open_folder(const char *path) {
   std::thread([pid] { int status; waitpid(pid, &status, 0); }).detach();   // reap it: no zombie
 }
 
+__attribute__((weak)) int overlay_host_display_pixels(int *, int *) { return 0; }   // unknown display
+__attribute__((weak)) void overlay_host_cursor(int) {}                          // SDL_ShowCursor alone
+
 }  // extern "C"
 
 ov::InputMap *overlay_input_map(void) { return &core().map; }
@@ -940,6 +943,11 @@ ov::InputMap *overlay_input_map(void) { return &core().map; }
 void overlay_set_dead_zone(float zone) {
   std::lock_guard<std::mutex> g(core().lock);
   core().map.dead_zone = zone;
+}
+
+void overlay_set_stick_range(int on) {
+  std::lock_guard<std::mutex> g(core().lock);
+  core().map.stick_range = on != 0;
 }
 
 int overlay_input_read(ov::ConsoleValue *out) {

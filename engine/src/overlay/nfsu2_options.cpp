@@ -13,10 +13,13 @@
 //
 // No Frame Rate row: the races always run at the Xbox's 30 fps, the step lock (src/nfsu2_steplock.c); 60 fps
 // changes the game's physics, so it is the one Tweak.
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 
 #include "core/overlay_core.h"
+#include "core/resolution_scale.h"
 #include "overlay.h"
 #include "overlay_options.h"
 
@@ -25,6 +28,9 @@
 #endif
 #ifndef NFSU2_PORT_COMMIT
 #define NFSU2_PORT_COMMIT "local"
+#endif
+#ifndef GAME_SCALE_SMOOTH_MAX   // engine/CMakeLists.txt: the highest step measured steady in the proof race (0: no cap)
+#define GAME_SCALE_SMOOTH_MAX 0
 #endif
 
 using namespace ov;
@@ -57,9 +63,16 @@ static void apply_display(int choice, int at_start) {
   if (!at_start) overlay_request(choice ? OVERLAY_REQ_FULLSCREEN_ON : OVERLAY_REQ_FULLSCREEN_OFF, "");   // the main thread does it
 }
 
-static const char *const k_scale[] = {"1x", "1.5x", "2x", "2.5x", "3x", "4x", "5x", "6x", "7x", "8x"};
+// Resolution Scale: the game's own 1x is 640x480 (its back buffer and race targets; Square Pixels widens the width to
+// the picture's shape, 853x480 at 16:9). Each choice names its size and tier, and the help the best step for this
+// display (porting-kit docs/settings-overlay.md, "Resolution Scale"). The steps are the game row's (nfsu2_options_game.c).
+enum { BASE_W = 640, BASE_H = 480, N_SCALE = 10, DEFAULT_SCALE = 5 /* 4x: the step when the display is unknown */ };
+static const char *k_scale[N_SCALE] = {"1x", "1.5x", "2x", "2.5x", "3x", "4x", "5x", "6x", "7x", "8x"};  // sizes added
+static const char *const k_scale_name[N_SCALE] = {"1x", "1.5x", "2x", "2.5x", "3x", "4x", "5x", "6x", "7x", "8x"};
+static const int k_scale_pct[N_SCALE] = {100, 150, 200, 250, 300, 400, 500, 600, 700, 800};
 static int get_scale(void) { return nfsu2_option_get(OPT_SCALE); }
 static void set_scale(int choice) { nfsu2_option_set(OPT_SCALE, choice); }
+static int scale_row_update(void);
 
 static const char *const k_screen[] = {"4:3", "16:9", "Screen"};
 static const char *const k_screen_v[] = {"4:3", "fit", "screen"};   // "fit" kept: the 16:9 of earlier versions
@@ -127,17 +140,20 @@ static void apply_keyboard(int choice, int) {        // the choice's value, as t
 }
 
 // ---- the table ----
-static const OverlayRow g_rows[] = {
+static OverlayRow g_rows[] = {   // not const: the scale row's default and help follow the display
   // Graphics
   {OV_GRAPHICS, "Display", "Display mode",
    "Shows the game in a window or on the whole screen.", "Full Screen covers the whole display, also around the notch.",
    "None. F11 also switches, for this run only.",
    k_display, COUNT(k_display), 1, 0, 0, "NFSU2_FULLSCREEN", k_01, apply_display, 0, 0, 0, 0, 0},
   {OV_GRAPHICS, 0, "Resolution Scale",
-   "Draws the game with more dots than the Xbox did.", "A sharper picture in races and menus. Movies stay as they were.",
+   "Draws the game with more dots than the Xbox did. 1x is the Xbox's own 640x480 (853x480 at 16:9 with Square Pixels).",
+   "A sharper picture in races and menus. Movies stay as they were.",   /* rewritten each frame by scale_row_update */
    "Bigger scales need a faster Mac and more memory (8x: about 1.2 GB). If the Mac cannot keep up, the whole game runs "
-   "slower. On an M1 Pro: 30 fps holds up to 6x; 60 fps is steady at 3x. Also in Options > Video.",
-   k_scale, COUNT(k_scale), 5, 0, 0, 0, 0, 0, get_scale, set_scale, 0, 0, 0},
+   "slower. The first start picks the best step for this display, at most the highest step measured steady here. "
+   "Also in Options > Video.",
+   k_scale, N_SCALE, DEFAULT_SCALE /* the display's best step: overlay_game_rows */, 0, 0, 0, 0, 0, get_scale, set_scale,
+   0, 0, scale_row_update},
   {OV_GRAPHICS, 0, "Picture",
    "Chooses the shape of the picture. 4:3 is the Xbox's own; 16:9 and Screen show more at the sides.",
    "Screen takes this display's shape: no bars on a 16:10 Mac. Nothing is ever cut off.",
@@ -285,6 +301,103 @@ static const OverlayRow *picture_row(void) {
   return nullptr;
 }
 
+// The picture's shape for the Resolution Scale sizes: 4:3, 16:9, or Screen = the display's own (at most 16:9, at least
+// 4:3, as mac_main.c's picture_aspect). The first start's step uses the Picture row's default (16:9): the settings are
+// not read yet.
+static double picture_aspect(int choice, int dw, int dh) {
+  if (choice == 0) return 4.0 / 3.0;
+  if (choice == 2 && dw > 0 && dh > 0) return std::fmax(4.0 / 3.0, std::fmin(16.0 / 9.0, (double)dw / dh));
+  return 16.0 / 9.0;
+}
+
+// The lines of the game's picture on this display (0: unknown), in its shape.
+static int picture_lines_for(double aspect, int dw, int dh) {
+  if (dw <= 0 || dh <= 0) return 0;
+  int fit = (int)(dw / aspect);   // the height a full-width picture would have
+  return fit < dh ? fit : dh;
+}
+
+// The smallest step whose height reaches the lines (the highest if none does); -1 when the lines are unknown.
+static int best_choice(int lines) {
+  if (lines <= 0) return -1;
+  for (int i = 0; i < N_SCALE; i++)
+    if (BASE_H * k_scale_pct[i] / 100 >= lines) return i;
+  return N_SCALE - 1;
+}
+
+static int cap_choice(void) {   // the choice of GAME_SCALE_SMOOTH_MAX (a whole step), or -1 with no cap
+  for (int i = 0; GAME_SCALE_SMOOTH_MAX > 0 && i < N_SCALE; i++)
+    if (k_scale_pct[i] == 100 * GAME_SCALE_SMOOTH_MAX) return i;
+  return -1;
+}
+
+// Worked out once per run (the display the host read before the settings), so the settings menu's default, the game's
+// first-run step (nfsu2_options_load, later, on the game thread) and Reset all agree even if the window moves.
+static int s_first_choice = -1;
+static int scale_first_choice(void) {
+  int &choice = s_first_choice;
+  if (choice >= 0) return choice;
+  int dw = 0, dh = 0;
+  if (!overlay_host_display_pixels(&dw, &dh)) dw = dh = 0;
+  int best = best_choice(picture_lines_for(picture_aspect(1, dw, dh), dw, dh)), cap = cap_choice();
+  choice = best >= 0 ? best : DEFAULT_SCALE;
+  if (cap >= 0 && choice > cap) choice = cap;
+  return choice;
+}
+
+static std::string num(int v) { return std::to_string(v); }
+static int step_w(int i, double aspect) {   // Square Pixels widen 640 to the shape; without them the surface stays 640
+  return (int)std::lround((get_square() ? BASE_H * aspect : BASE_W) * k_scale_pct[i] / 100.0);
+}
+static int step_h(int i) { return BASE_H * k_scale_pct[i] / 100; }
+
+// Read every frame (the row's visible hook, always 1): each choice's size and tier, and in "What you will see" the
+// chosen step's size and tier and the best step for this display (the wording of the kit's scale_help, which takes
+// whole steps only; this row also has 1.5x and 2.5x).
+static int scale_row_update(void) {
+  static std::string labels[N_SCALE], see;
+  int dw = 0, dh = 0;
+  if (!overlay_host_display_pixels(&dw, &dh)) dw = dh = 0;
+  const OverlayRow *pic = picture_row();
+  double aspect = picture_aspect(pic ? ov::row_value(pic) : 1, dw, dh);
+  for (int i = 0; i < N_SCALE; i++) {
+    std::string tier = resolution_tier_short(step_h(i));
+    labels[i] = std::string(k_scale_name[i]) + "  " + num(step_w(i, aspect)) + "\xC3\x97" + num(step_h(i)) +
+                (tier.empty() ? "" : "  " + tier);
+    k_scale[i] = labels[i].c_str();
+  }
+  int chosen = get_scale(), lines = picture_lines_for(aspect, dw, dh), best = best_choice(lines), cap = cap_choice();
+  if (chosen < 0 || chosen >= N_SCALE) chosen = DEFAULT_SCALE;
+  see = std::string(k_scale_name[chosen]) + " = " + num(step_w(chosen, aspect)) + "\xC3\x97" + num(step_h(chosen)) +
+        " (" + resolution_tier(step_h(chosen)) + ").";
+  if (best < 0) {
+    see += " The display size is unknown, so no step is marked as best.";
+  } else {
+    std::string disp = "this display (" + num(dw) + "\xC3\x97" + num(dh) + " pixels)";
+    std::string fills = step_h(best) >= lines ? "the smallest step that fills its " + num(lines) + " lines."
+                                              : "the highest step; the display has more lines.";
+    if (cap >= 0 && best > cap) {   // the display wants more than the game keeps steady
+      std::string need = disp + (step_h(best) >= lines ? " would need " + std::string(k_scale_name[best]) + " to fill its "
+                                                         : " would need " + std::string(k_scale_name[best]) + " or more for its ") +
+                         num(lines) + " lines, which drops frames in the busiest races.";
+      if (chosen == cap) {
+        see += " This is the best step for a steady frame rate: " + need;
+      } else {
+        see += " Best for a steady frame rate: " + std::string(k_scale_name[cap]) + "; " + need;
+        if (chosen > cap) see += " Steps above " + std::string(k_scale_name[cap]) + " can drop frames there.";
+      }
+    } else if (chosen == best) {
+      see += " This is the best step for " + disp + ": " + fills;
+    } else {
+      see += " Best for " + disp + ": " + k_scale_name[best] + ", " + fills;
+      if (chosen > best) see += " Steps above it only smooth edges, at a cost.";
+    }
+  }
+  for (OverlayRow &r : g_rows)
+    if (r.get == get_scale) r.see = see.c_str();
+  return 1;
+}
+
 extern "C" {
 int nfsu2_picture_get(void) {
   const OverlayRow *r = picture_row();
@@ -298,7 +411,19 @@ void nfsu2_picture_choose(int choice) {
 // The host's quit: settings.ini written once more (the overlay also writes it at each change).
 void nfsu2_settings_flush(void) { ov::settings_save(); }
 
-const OverlayRow *overlay_game_rows(int *count) { *count = COUNT(g_rows); return g_rows; }
+// Resolution Scale starts at the best step for this display, at most the highest step that held a steady frame rate
+// in the proof race (GAME_SCALE_SMOOTH_MAX), when the player has saved no choice (nfsu2x_options.txt has no scale=).
+// The host reads the display before it loads the settings; an unknown display keeps 4x. Reset all goes back to it.
+// nfsu2_options_game.c asks for the same step at its load.
+int nfsu2_scale_first_choice(void) { return scale_first_choice(); }
+void nfsu2_scale_first_forget(void) { s_first_choice = -1; }   // tests: another display
+
+const OverlayRow *overlay_game_rows(int *count) {
+  for (OverlayRow &r : g_rows)
+    if (r.get == get_scale) r.def = scale_first_choice();
+  *count = COUNT(g_rows);
+  return g_rows;
+}
 const OverlayGameInfo *overlay_game_info(void) { return &g_info; }
 const OverlayControl *overlay_game_controls(int *count) { *count = COUNT(g_controls); return g_controls; }
 const char *const *overlay_game_about(void) { return g_about; }
