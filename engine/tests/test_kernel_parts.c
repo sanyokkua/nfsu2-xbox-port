@@ -15,6 +15,7 @@
 #include "contig_arena.h"
 #include "guest_vmem.h"
 #include "video_gamma.h"
+#include "ke_tick.h"
 #include "launch_policy.h"
 
 #include <stdio.h>
@@ -416,6 +417,24 @@ static void test_launch_policy(void)
     CHECK(launch_policy(2, 1, 1, 0x10000) == LAUNCH_REFUSE);   /* an Xbox Live reason above 0xFFFF */
 }
 
+/* KeTickCount has two writers (the executor's ack pass and the 1 ms tick thread), each storing a GetTickCount()
+ * it sampled a moment before: the later store must never put the clock back (audit 2026-12-20). */
+static void test_ke_tick_publish(void)
+{
+    volatile uint32_t t = 100;
+    ke_tick_publish(&t, 99);
+    CHECK(t == 100);                           /* a stale sample does not go back */
+    ke_tick_publish(&t, 100);
+    CHECK(t == 100);
+    ke_tick_publish(&t, 101);
+    CHECK(t == 101);
+    t = 0xFFFFFFF0u;
+    ke_tick_publish(&t, 5);                    /* forward across the 49.7-day wrap */
+    CHECK(t == 5);
+    ke_tick_publish(&t, 0xFFFFFFF0u);          /* and a stale one from before it stays out */
+    CHECK(t == 5);
+}
+
 int main(void)
 {
     test_timer_table();
@@ -430,6 +449,7 @@ int main(void)
     test_ext_vma_switch();
     test_video_gamma();
     test_launch_policy();
+    test_ke_tick_publish();
     if (failures) {
         fprintf(stderr, "kernel_parts: %d failure(s)\n", failures);
         return 1;
