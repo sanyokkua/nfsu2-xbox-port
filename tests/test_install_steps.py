@@ -143,6 +143,25 @@ class MigrateSettings(Base):
         self.assertFalse(os.path.exists(ini))
 
 
+    def test_a_write_that_failed_is_done_by_the_next_run_and_then_once_only(self):
+        """No marker: the old keys are the marker. A run that cannot write (here: the folder is read-only) leaves the
+        file as it was, so the next install renames the keys, and a third run changes nothing (hp1-xbox-port
+        3ee53ae, the shell form)."""
+        ini = os.path.join(self.t, "player", "settings.ini")
+        write(ini, "gamma=modern\nother=1\n")
+        os.chmod(os.path.dirname(ini), 0o555)
+        try:
+            rc, out = bash('migrate_settings "%s"' % ini, self.env)
+        finally:
+            os.chmod(os.path.dirname(ini), 0o755)
+        self.assertEqual((rc, read(ini)), (0, "gamma=modern\nother=1\n"))
+        self.assertFalse(os.path.exists(ini + ".part"))
+        rc, out = bash('migrate_settings "%s"' % ini, self.env)
+        self.assertEqual((rc, read(ini)), (0, "NFSU2_GAMMA=modern\nother=1\n"))
+        self.assertEqual(len([l for l in out if "is now NFSU2_GAMMA" in l]), 1)
+        rc, out = bash('migrate_settings "%s"' % ini, self.env)
+        self.assertEqual((rc, read(ini), out), (0, "NFSU2_GAMMA=modern\nother=1\n", []))
+
 class MigrateSaves(Base):
     SAVE = "UDATA/4541005A/p1/p1.nfs"
 
