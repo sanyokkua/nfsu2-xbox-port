@@ -265,14 +265,18 @@ def test_keep_at_a_join_of_two_widths():
     got = _run(image, [(7, 0x000, 1, 2),             # CH 0: cmp dl, bl = 0xFF, SF 1; CL 0
                        (7, 0x100, 1, 2),             # CH 1: cmp edx, ebx = -1, SF 1; CL 0
                        (7, 0x100, 2, 1),             # SF 0
+                       (7, 0x000, 0x100, 1),         # the widths disagree: dl - bl = 0xFF, SF 1
+                       (7, 0x100, 0x100, 1),         # edx - ebx = 0xFF, SF 0
                        (0x40000000, 0x101, 2, 1),    # CL 1: the shift's SF, 1
                        (1, 0x101, 2, 1)])            # 0
     if got is not None:
-        assert got == "11010", got
+        assert got == "1101010", got
 
 if __name__ == "__main__":
     test_lift_names_the_kept_flags()
     test_no_reader_no_keep()
     test_zero_count_shift_keeps_the_previous_flags()
     test_keep_reads_snapshots_not_registers()
+    test_long_jump_chain()
+    test_keep_at_a_join_of_two_widths()
     print("ok")

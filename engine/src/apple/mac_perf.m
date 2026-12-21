@@ -284,13 +284,13 @@ static void report_frames(double wall_us)
 {
     HcFrameStats st;
     pthread_mutex_lock(&s_drain_lock);
-    s_target_ms = frame_target_ms();   /* the 60 fps row can change between races */
-    hc_frame_stats(s_window, s_window_n, wall_us / 1e6, s_target_ms, &st);
+    double target = frame_target_ms();   /* the 60 fps row can change between races; s_target_ms stays the start's */
+    hc_frame_stats(s_window, s_window_n, wall_us / 1e6, target, &st);
     s_window_n = 0;
     pthread_mutex_unlock(&s_drain_lock);
     fprintf(stderr, "[perf] frames: %u flips in %.1f s (%.1f fps), frame ms p50 %.2f p95 %.2f p99 %.2f max %.2f, "
             "stutters %u (> %.1f ms)\n", st.frames, wall_us / 1e6, st.fps, st.p50, st.p95, st.p99, st.max, st.stutters,
-            2.0 * s_target_ms);
+            2.0 * target);
 }
 
 static void *perf_thread(void *arg)
