@@ -26,9 +26,9 @@
 // the overlay's own function: no cost at all.
 //
 // RECOMP_HITCH_PROF=<path> (a diagnostic, off by default) starts a thread named "hitchprof": while no flip has come
-// for 25 ms it takes the stack of every other thread once a millisecond (suspend, registers, frame-pointer walk within
+// for 1.5 flip periods (25 ms at 60 fps) it takes the stack of every other thread once a millisecond (suspend, registers, frame-pointer walk within
 // the thread's own stack, resume; nothing is allocated or locked while a thread is held). When the flip comes and the
-// interval was 50 ms or more the hitch's stacks go to the file: "B <image load address>" once, then per hitch
+// interval was 3 flip periods or more (50 ms at 60 fps) the hitch's stacks go to the file: "B <image load address>" once, then per hitch
 // "H <flip> <interval ms> <samples>" and "S <thread name> <pc> <pc> ..." (innermost first). tools/hitch_report.py
 // counts and symbolises them.
 #import <Foundation/Foundation.h>
@@ -72,22 +72,32 @@ static uint64_t s_read, s_prev_us;
 static uint32_t s_window[WINDOW_MAX];
 static unsigned s_window_n;
 
-int nfsu2_steplock_on(void);   /* nfsu2_steplock.c: 30, 61 (60 fps tweak) or 0 (off) */
+int nfsu2_steplock_on(void);   /* nfsu2_steplock.c: 30, 60 (60 fps tweak) or 0 (off) */
 
 static uint64_t now_us(void)
 {
     return clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / 1000;
 }
 
+/* The flip period the game aims at: the step lock decides the flips (races at 30 fps, or 60 with the tweak), a host
+ * limit below that rate still sets them (NFSU2_FPS_LIMIT=15: 66.7 ms). Read at start and at each report: the 60 fps
+ * row can change between races. */
+static double frame_target_ms(void)
+{
+    double t = hc_target_ms(getenv("NFSU2_FPS_CAP"), getenv("NFSU2_FPS_LIMIT")), lim;
+    switch (nfsu2_steplock_on()) {
+    case 30: t = 1001.0 / 30.0; break;
+    case 60: t = 1001.0 / 60.0; break;
+    }
+    lim = hc_target_ms(NULL, getenv("NFSU2_FPS_LIMIT"));
+    return lim > t ? lim : t;
+}
+
 int mac_perf_init(void)
 {
     const char *csv = getenv("RECOMP_FRAME_CSV");
     s_log = hc_flag(getenv("RECOMP_FPS_LOG"), 0);
-    s_target_ms = hc_target_ms(getenv("NFSU2_FPS_CAP"), getenv("NFSU2_FPS_LIMIT"));
-    switch (nfsu2_steplock_on()) {   /* the step lock decides the flips: races at 30 fps, or 60 with the tweak */
-    case 30: s_target_ms = 1001.0 / 30.0; break;
-    case 61: s_target_ms = 1001.0 / 60.0; break;
-    }
+    s_target_ms = frame_target_ms();
     if (csv && *csv) {
         s_csv = fopen(csv, "w");
         if (s_csv) {
@@ -274,16 +284,13 @@ static void report_frames(double wall_us)
 {
     HcFrameStats st;
     pthread_mutex_lock(&s_drain_lock);
-    switch (nfsu2_steplock_on()) {   /* the 60 fps row can change between races */
-    case 30: s_target_ms = 1001.0 / 30.0; break;
-    case 61: s_target_ms = 1001.0 / 60.0; break;
-    }
-    hc_frame_stats(s_window, s_window_n, wall_us / 1e6, s_target_ms, &st);
+    double target = frame_target_ms();   /* the 60 fps row can change between races; s_target_ms stays the start's */
+    hc_frame_stats(s_window, s_window_n, wall_us / 1e6, target, &st);
     s_window_n = 0;
     pthread_mutex_unlock(&s_drain_lock);
     fprintf(stderr, "[perf] frames: %u flips in %.1f s (%.1f fps), frame ms p50 %.2f p95 %.2f p99 %.2f max %.2f, "
             "stutters %u (> %.1f ms)\n", st.frames, wall_us / 1e6, st.fps, st.p50, st.p95, st.p99, st.max, st.stutters,
-            2.0 * s_target_ms);
+            2.0 * target);
 }
 
 static void *perf_thread(void *arg)
@@ -322,8 +329,6 @@ static void *perf_thread(void *arg)
 // ---- hitch stacks (RECOMP_HITCH_PROF) ----
 #define HS_DEPTH 48
 #define HS_MAX 6000                   // stacks kept for one hitch (about 250 ms of 24 threads)
-#define HS_START_US 25000
-#define HS_REPORT_US 50000
 
 typedef struct {
     uint16_t depth;
@@ -415,19 +420,23 @@ static void hs_sample_all(int *n)
 
 static void *hitch_thread(void *arg)
 {
-    uint64_t seen = 0, last_us = now_us();
+    uint64_t seen = 0, last_us = now_us(), start_us, report_us;
     int n = 0;
     (void)arg;
     pthread_setname_np("hitchprof");
+    hc_hitch_limits(s_target_ms, &start_us, &report_us);   // 1.5 and 3 flip periods (25 and 50 ms at 60 fps)
     for (;;) {
-        uint64_t flips = atomic_load_explicit(&s_written, memory_order_acquire), now;
         struct timespec ts = { 0, 1000000 };
+        uint64_t flips, now, iv, flip;
         nanosleep(&ts, NULL);
+        // After the sleep: a flip that came during it ends the wait before any stack is taken for it.
+        flips = atomic_load_explicit(&s_written, memory_order_acquire);
         now = now_us();
         if (flips != seen) {
-            uint64_t stamp = s_ring[(flips - 1) % RING], iv = stamp > last_us ? stamp - last_us : 0;
-            if (iv >= HS_REPORT_US && n > 0) {
-                fprintf(s_hitch, "H %llu %.1f %d\n", (unsigned long long)flips, iv / 1000.0, n);
+            // The stacks belong to the wait for the first new flip; a second one in the same look is not joined to it.
+            flip = hc_hitch_next(s_ring, RING, seen, flips, &last_us, &iv);
+            if (iv >= report_us && n > 0) {
+                fprintf(s_hitch, "H %llu %.1f %d\n", (unsigned long long)flip, iv / 1000.0, n);
                 for (int k = 0; k < n; k++) {
                     fprintf(s_hitch, "S %s", s_hs_names[k]);
                     for (int d = 0; d < s_hs[k].depth; d++)
@@ -437,11 +446,10 @@ static void *hitch_thread(void *arg)
                 fflush(s_hitch);
             }
             seen = flips;
-            last_us = stamp;
             n = 0;
             continue;
         }
-        if (now - last_us >= HS_START_US && n < HS_MAX)
+        if (now - last_us >= start_us && n < HS_MAX)
             hs_sample_all(&n);
     }
     return NULL;

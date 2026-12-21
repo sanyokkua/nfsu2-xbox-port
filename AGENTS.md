@@ -22,9 +22,9 @@ The engine, overlay, installer and tools are those of the sibling NFS Undergroun
 | Settings menu (kit overlay) | HP1's overlay (39ef497, byte-identical `overlay/`): pointer hidden over the game at once, Resolution Scale with sizes, tiers and the display's best step, first start at that step capped at 6x (measured); every row live (no restart); every row proven or marked in `docs/settings-audit.md`; bench ladder there |
 | Pause from the menu | in a race, from the start countdown on; not during the intro fly-by or the title's own pause |
 | In-game Options > Video | Resolution Scale, Picture, Car Reflections rows, in step with the settings menu |
-| Installer (kit) | HP1's app (schema 2, one game `nfsu2`); Swift tests 136/136, Python tests 126/126; headless clean install and the update from 0.2.2 (saves and settings kept) checked from the DMG on 2026-12-21; Stop, Remove and the 0.1.5 update checked on 0.2.1 |
+| Installer (kit) | HP1's app (schema 2, one game `nfsu2`); Swift tests 143/143, Python tests 136/136; headless clean install and the update from 0.2.2 (saves and settings kept) checked from the DMG on 2026-12-21; Stop, Remove and the 0.1.5 update checked on 0.2.1 |
 | Own code | the game layer (`engine/src/nfsu2_*`) written clean-room from fact sheets; engine, renderer, host and kernel are NFSU1's own |
-| HP1 backport (0.2.3) | engine fixes (`docs/PORTING.md` section 36) and the overlay and installer (section 37); races identical to master |
+| HP1 backport (0.2.3) | engine fixes (`docs/PORTING.md` sections 36, 38) and the overlay and installer (sections 37, 38); races identical to master, also under CPU load and a 3 s stall (no APU lock needed) |
 | FlatOut backport (0.2.1) | lifter, kernel, renderer, sound and overlay fixes from `flatout-xbox-port`; races identical to 0.2.0 (proof race, owner replay); `docs/PORTING.md` section 35 |
 | Effects | Off / Bloom; Bloom + AO removed 2026-12-17 (it shaded road in bands, `docs/PORTING.md` section 33) |
 | Not done | performance on one M1 Pro (with 60 fps: 3x steady, 4x dips in tyre smoke); remaining unlicensed upstream (below) |

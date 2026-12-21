@@ -143,6 +143,25 @@ class MigrateSettings(Base):
         self.assertFalse(os.path.exists(ini))
 
 
+    def test_a_write_that_failed_is_done_by_the_next_run_and_then_once_only(self):
+        """No marker: the old keys are the marker. A run that cannot write (here: the folder is read-only) leaves the
+        file as it was, so the next install renames the keys, and a third run changes nothing (hp1-xbox-port
+        3ee53ae, the shell form)."""
+        ini = os.path.join(self.t, "player", "settings.ini")
+        write(ini, "gamma=modern\nother=1\n")
+        os.chmod(os.path.dirname(ini), 0o555)
+        try:
+            rc, out = bash('migrate_settings "%s"' % ini, self.env)
+        finally:
+            os.chmod(os.path.dirname(ini), 0o755)
+        self.assertEqual((rc, read(ini)), (0, "gamma=modern\nother=1\n"))
+        self.assertFalse(os.path.exists(ini + ".part"))
+        rc, out = bash('migrate_settings "%s"' % ini, self.env)
+        self.assertEqual((rc, read(ini)), (0, "NFSU2_GAMMA=modern\nother=1\n"))
+        self.assertEqual(len([l for l in out if "is now NFSU2_GAMMA" in l]), 1)
+        rc, out = bash('migrate_settings "%s"' % ini, self.env)
+        self.assertEqual((rc, read(ini), out), (0, "NFSU2_GAMMA=modern\nother=1\n", []))
+
 class MigrateSaves(Base):
     SAVE = "UDATA/4541005A/p1/p1.nfs"
 
@@ -355,6 +374,117 @@ class DiscCheck(Base):
         env = dict(self.probe('{"verdict": "wrong_game", "game_id": "", "message": "Not this one."}'), PORT_GAME="nfsu2")
         rc, out = bash("step_disc", env)
         self.assertEqual((rc, out[-1]), (1, "ERROR Not this one."))
+
+
+class GameRunning(Base):
+    """The settings and saves move only while the game is not running (it writes them on quit): the install refuses
+    at its start and before the swap, and waits (Stop still works) at the end of the app step (hp1-xbox-port 5983904)."""
+
+    def setUp(self):
+        super().setUp()
+        self.procs = []
+        self.addCleanup(self.stop_all)
+
+    def stop_all(self):
+        for p in self.procs:
+            if p.poll() is None:
+                p.kill()
+                p.wait()
+
+    def start_game(self, seconds=30):
+        """A process run from inside the installed app, as the game is."""
+        exe = os.path.join(self.env["PORT_APP"], "Contents", "MacOS", "nfsu2_recomp")
+        if not os.path.exists(exe):                # a small program of our own (a copied system one is not run)
+            os.makedirs(os.path.dirname(exe), exist_ok=True)
+            src = os.path.join(self.t, "game.c")
+            write(src, "#include <stdlib.h>\n#include <unistd.h>\nint main(int c, char **v) { sleep(atoi(v[1])); return 0; }\n")
+            subprocess.run(["/usr/bin/clang", "-o", exe, src], check=True)
+        p = subprocess.Popen([exe, str(seconds)])
+        self.procs.append(p)
+        return p
+
+    def test_game_running_sees_only_this_app(self):
+        self.assertEqual(bash("game_running", self.env)[0], 1)
+        p = self.start_game()
+        self.assertEqual(bash("game_running", self.env)[0], 0)
+        other = dict(self.env, PORT_APP=os.path.join(self.t, "apps", "NFS Underground 2 2.app"))
+        self.assertEqual(bash("game_running", other)[0], 1)    # another app whose name starts the same
+        p.kill(); p.wait()
+        self.assertEqual(bash("game_running", self.env)[0], 1)
+
+    def test_the_disc_step_refuses_while_the_game_runs(self):
+        self.start_game()
+        for mode in ("rebuild", "install"):
+            rc, out = bash("step_disc", dict(self.env, PORT_MODE=mode))
+            self.assertEqual(rc, 1)
+            self.assertTrue(out[0].startswith("ERROR ") and "Quit NFS Underground 2" in out[0], out)
+
+    def test_finish_refuses_before_the_swap_and_moves_nothing(self):
+        write(os.path.join(self.env["PORT_WORK"], "app.new", "new.txt"), "n")
+        write(os.path.join(self.env["PORT_DATA"], "UDATA", "s.sav"), "s")
+        ini = os.path.join(self.env["HOME"], "Library", "Application Support", "NFS Underground 2", "player",
+                           "settings.ini")
+        write(ini, "gamma=modern\n")
+        self.start_game()
+        rc, out = bash("step_finish", self.env)
+        self.assertEqual(rc, 1)
+        self.assertTrue(any(l.startswith("ERROR ") and "Quit NFS Underground 2" in l for l in out), out)
+        self.assertFalse([l for l in out if l.startswith("CREATED")])
+        self.assertTrue(os.path.exists(os.path.join(self.env["PORT_APP"], "Contents", "MacOS", "nfsu2_recomp")))
+        self.assertTrue(os.path.exists(os.path.join(self.env["PORT_DATA"], "UDATA", "s.sav")))            # not copied
+        self.assertFalse(os.path.exists(os.path.join(self.env["PORT_SAVES"], "xboxrecomp", "UDATA")))
+        self.assertEqual(read(ini), "gamma=modern\n")                                                      # not renamed
+        self.assertTrue(os.path.exists(os.path.join(self.env["PORT_WORK"], "app.new", "new.txt")))
+
+    def test_the_wait_ends_when_the_game_quits(self):
+        self.start_game(2)
+        rc, out = bash("wait_for_game", dict(self.env, PORT_GAME_WAIT="20"))
+        self.assertEqual(rc, 0, out)
+        self.assertTrue(out and out[0].startswith("PROGRESS ") and "Quit NFS Underground 2" in out[0], out)
+
+    def test_the_wait_gives_up_with_a_plain_error(self):
+        self.start_game()
+        rc, out = bash("wait_for_game", dict(self.env, PORT_GAME_WAIT="2"))
+        self.assertEqual(rc, 1)
+        self.assertTrue(out[-1].startswith("ERROR ") and "Quit NFS Underground 2" in out[-1], out)
+
+    def test_no_game_no_wait(self):
+        self.assertEqual(bash("wait_for_game", self.env), (0, []))
+
+
+class FinishIsWhole(Base):
+    """Finish is the commit: a Stop signal anywhere in it, or after it, is ignored (the app does not send one there,
+    but one sent just before can arrive), so it never ends between the swap and the saves and settings move
+    (hp1-xbox-port 5983904, 6f8612e)."""
+
+    MOVES = 'migrate_saves() { echo "LOG moved"; }; migrate_settings() { :; }; migrate_options() { :; }; '
+
+    def test_a_stop_signal_at_the_start_of_finish_is_ignored(self):
+        write(os.path.join(self.env["PORT_WORK"], "app.new", "new.txt"), "n")
+        write(os.path.join(self.env["PORT_APP"], "old.txt"), "o")
+        code = self.MOVES + 'find() { kill -TERM $$; command find "$@"; }; step_finish'
+        rc, out = bash(code, self.env)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(os.listdir(self.env["PORT_APP"]), ["new.txt"])
+        self.assertEqual(out, ["CREATED " + self.env["PORT_APP"], "LOG moved"])
+
+    def test_a_stop_signal_right_after_the_swap_is_ignored(self):
+        write(os.path.join(self.env["PORT_WORK"], "app.new", "new.txt"), "n")
+        write(os.path.join(self.env["PORT_APP"], "old.txt"), "o")
+        code = 'migrate_saves() { kill -TERM $$; echo "LOG moved"; }; migrate_settings() { :; }; migrate_options() { :; }; step_finish'
+        rc, out = bash(code, self.env)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(out[-1], "LOG moved")
+
+    def test_a_stop_signal_after_finish_is_ignored_to_the_end(self):
+        """Finish is the last step: a Stop signal that arrives after it (one sent just before it began) must not end
+        the script between the swap and its DONE line."""
+        write(os.path.join(self.env["PORT_WORK"], "app.new", "new.txt"), "n")
+        os.makedirs(os.path.dirname(self.env["PORT_APP"]))   # the installer makes the app's folder
+        code = self.MOVES + 'run_step finish; kill -TERM $$; echo "still here"'
+        rc, out = bash(code, self.env)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(out[-2:], ["DONE finish", "still here"])
 
 
 if __name__ == "__main__":
