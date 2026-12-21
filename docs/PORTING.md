@@ -1380,3 +1380,83 @@ GPU time of the drawing choices (section 17; `[gpu]` command-buffer average, 13 
 | Car Reflections Every frame | 3.95 ms | 14.35 ms |
 
 Install: 221 to 223 s headless from the DMG (section 28).
+
+## 37. The overlay and installer of the HP1 port (2026-12-21, 0.2.3)
+
+Every Xbox port gets the same settings menu and installer; the reference is hp1-xbox-port `main` 39ef497 (its PORTING
+section 3v). Taken here, on `ux/overlay-installer-sync`:
+
+**The kit overlay, byte for byte** (`overlay/`): the `overlay_host_cursor` hook, `overlay_host_display_pixels` with its
+weak default, `core/resolution_scale.*` and its test, `overlay_set_stick_range`, `sdl2_key_test` in ctest (the pointer's
+calls in order), `overlay/README.md`. NFSU2's own overlay files were otherwise equal to HP1's already.
+
+**The mouse pointer stayed visible over the game.** Same cause as in HP1: SDL2 hides it with cursor rects, which AppKit
+applies only on a mouse event, so a still pointer stayed where it was after the start, a switch to full screen or a
+Cmd+Tab back. The host now answers `overlay_host_cursor(0)` with `[NSCursor setHiddenUntilMouseMoves:YES]`
+(`apple_cursor_show`, `apple_window.m`); the SDL adapter calls it when the pointer's state changes and, while hidden,
+after the window gains focus, changes size or is shown. Proof: `sdl2_key_test` (ctest) checks the calls in order (hidden
+at the first tick, shown with the menu, hidden on close, hidden again after focus or a size change, never twice for
+nothing). In the running game, full screen, a still mouse, the app in front the whole run, the menu opened at 7 s and
+closed at 11 s, captures with the pointer: none at 5 s, the pointer over the menu at 9 s, none at 13 s. Not shown: the
+bug itself. The same run with master's build also showed no pointer at 5 and 13 s on this Mac (the pointer may have been
+hidden already, by typing in another app, before the game started; a still pointer that SDL's cursor rects never reach
+needs a mouse that moved over nothing else, which a shared test Mac does not give), so the before/after rests on HP1's
+recording and on the test. A window with a still mouse was not captured.
+
+**Resolution Scale named only the step** ("4x"). Each choice now names its size and tier ("5x  4267×2400  4K"), and
+"What you will see" the chosen step's tier and the best step for this display, as in HP1. NFSU2's base: the game
+draws its races and menus at 480 lines (its race picture is 640×480, section 17; the boot log's back buffer is 1280×480,
+the Xbox's horizontal 2x anti-aliasing); Square Pixels widen the surface to the Picture's shape (`nv2a_post.m`), so 1x is
+853×480 at 16:9 and 640×480 at 4:3. Measured: a 5x frame dump at 16:9 with Square Pixels is 4267×2400 (853.4 × 5 by
+480 × 5). The kit's `scale_help` takes whole
+steps only and NFSU2 keeps its ten steps (1x, 1.5x, 2x, 2.5x, 3x, 4x to 8x; the saved `scale=` values stay), so the row
+builds its labels and help in `nfsu2_options.cpp` from the kit's `resolution_tier`, `resolution_tier_short` and the
+same wording.
+
+**First start = the display's step, capped.** The step was a fixed 4x on every Mac. Now, when `nfsu2x_options.txt` has
+no `scale=` (a fresh install, and a 0.2.2 player who never chose one: 0.2.2 already wrote the line only for a chosen
+step), the game starts at the smallest step whose height reaches the display's native lines in a 16:9 picture (the
+Picture default; the settings are not read yet), at most `GAME_SCALE_SMOOTH_MAX` = 6 (`engine/CMakeLists.txt`).
+The step is worked out once per run (`nfsu2_scale_first_choice`): the menu's default, the game's option load on the
+game thread and Reset all use the same one. A display that is not known keeps 4x. 16" MacBook Pro (3456×2234, 1944 lines
+at 16:9): 5x before the cap and with it (the log of a fresh run: `display native pixels 3456x2234`, `resolution scale 500%`).
+The cap is from the seeded proof race at the menu's defaults at each step, 30 fps (the default rate), under the game lock
+(`docs/settings-audit.md` section 11): 4x, 5x and 6x keep p99 at or under 34 ms with no second under 28 fps; 7x does
+not (28.3 and 22.3 fps; both 7x runs had other work on the shared Mac, the earlier quiet raw 8x run with about the
+same pixel count also missed 30 fps).
+
+**Window title** "NFS Underground 2" (it was "NV2A (Metal)", the renderer's name). `RECOMP_NOTCH=0` now works as
+`NFSU2_NOTCH=0` (the name in the other Xbox ports).
+
+**Installer:** HP1's Swift app (schema 2: `games[]`, `PORT_GAME`, the multi-game screens; `ProcessRunner`, rollback and
+the rest were already equal). `installer.json` is schema 2 with one game `nfsu2`: the same title, prefix, app bundle id
+(`io.github.sanyokkua.nfsu2`), targets and 0.1.x marker as 0.2.2's schema 1 file, so the installer finds a 0.2.2 install
+(its `install.json` stays schema 1, which the app reads) and replaces its app. The probe prints `game_id` `nfsu2`; the
+disc step refuses a disc that now holds another game than `PORT_GAME`. Not taken: HP1's `games/<id>/game.json` layout,
+its `mac/` scripts and `migrate_settings.py` (NFSU2 keeps its own single-game scripts and its 0.1.x settings map in
+`install_steps.sh`, tested in `tests/test_install_steps.py`). Proof, headless from the DMGs, each in a throwaway HOME on the M1 Pro:
+the 0.2.2 DMG (built from the `v0.2.2` tag) installed the game; the 0.2.2 app ran, the settings menu changed the scale to
+3x and wrote `settings.ini` (windowed) and `nfsu2x_options.txt`; a marker file went into `saves/xboxrecomp/UDATA`. The
+0.2.3 DMG's **Rebuild** (no disc) found that install ("already installed"), took 252 s, and left every file in `player/`
+and `saves/` byte-identical (shasum before and after); `install.json` and `paths.ini` say 0.2.3, the app keeps its bundle
+id and path, and the new game started windowed at the saved 3x. A clean install from the 0.2.3 DMG took 258 s; its first
+run started at the display's step (no `scale=` written until a choice), and Reset all after choosing 7x went back to
+it.
+
+**Same races.** The seeded proof race (`tools/bench.sh` stage `def4`: the menu's defaults at 4x, 16:9, 30 fps,
+`NFSU2_SEED=1234ABCD`) with master's build and with this branch at 4x and at 5x: every field up to `|` but `in=`
+identical over 1,937 race steps (the end of the 110 s run). The scale and the first-run default change the picture only.
+
+**Codex review** (gpt-6.2-sol, high): fixed: the first-run step was worked out twice (the menu's default when the settings
+load, the game's at its option load), so on two displays they could differ; now once per run. The capped help said "would
+need 8x to fill" when even 8x is short. Not changed, with the reason: the cursor hide is not limited to a pointer inside
+the window (HP1 does the same; `setHiddenUntilMouseMoves` ends at the next mouse move anyway); the options file can be
+written by the menu and the game's volume save at once (older than this change, in every NFSU port); a failed write of
+`install.json` after the app swap leaves the new app with the old record (the kit's order, the same in every port).
+A second review of the whole branch found no bug in the 0.2.2 update and left, not changed: with two displays the
+first-run step is read from the screen AppKit names before the window exists, and Picture "Screen" labels use the
+display under the window while the renderer uses display 0 (both only with two displays of different shape); Reset all
+writes the step it returns to, so it is kept from then on (HP1 writes every row on any save, so this port still pins
+less); the installer's one-game probe accepts an answer without `game_id` that the disc step would refuse (the bundled
+probe always sends it), and the multi-game list's Rebuild (not used by a one-game config) would ask for the disc. These
+are in the kit's shared code or need two displays to test; left for the kit.

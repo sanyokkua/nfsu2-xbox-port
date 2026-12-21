@@ -12,18 +12,19 @@ game's facts with their addresses). Method, platform and engine notes: the porti
 The engine, overlay, installer and tools are those of the sibling NFS Underground port
 (https://github.com/sanyokkua/nfsu-xbox-port, `e5b7d5d`); a fix there is usually a fix here, and the other way round.
 
-## Status (0.2.1, 2026-12-19)
+## Status (0.2.3 unreleased, 2026-12-21)
 
 | Area | Status |
 |---|---|
 | Boot, movies, menus, Quick Race, Career, free roam | work on an M1 Pro, macOS 27 (scripted input; owner play tests 2026-12-16/17/19, no open glitch) |
 | Game speed | the Xbox's step lock: 30 steps a second, bit-identical races (`docs/PORTING.md` "Game clock", "Determinism") |
 | 60 fps tweak | experimental, off by default; cars take about 3-6 % longer to reach 60 and 100 km/h; 120 fps not offered (the title's 1/60 floor makes it 2x) |
-| Settings menu (kit overlay) | every row live (no restart); every row proven or marked in `docs/settings-audit.md` (2026-12-16); bench ladder there |
+| Settings menu (kit overlay) | HP1's overlay (39ef497, byte-identical `overlay/`): pointer hidden over the game at once, Resolution Scale with sizes, tiers and the display's best step, first start at that step capped at 6x (measured); every row live (no restart); every row proven or marked in `docs/settings-audit.md`; bench ladder there |
 | Pause from the menu | in a race, from the start countdown on; not during the intro fly-by or the title's own pause |
 | In-game Options > Video | Resolution Scale, Picture, Car Reflections rows, in step with the settings menu |
-| Installer (kit) | built in this repo; Swift tests 113/113, Python tests 116/116; headless install, Stop, Rebuild, Remove and the 0.1.5 update checked from the DMG |
+| Installer (kit) | HP1's app (schema 2, one game `nfsu2`); Swift tests 136/136, Python tests 126/126; headless clean install and the update from 0.2.2 (saves and settings kept) checked from the DMG on 2026-12-21; Stop, Remove and the 0.1.5 update checked on 0.2.1 |
 | Own code | the game layer (`engine/src/nfsu2_*`) written clean-room from fact sheets; engine, renderer, host and kernel are NFSU1's own |
+| HP1 backport (0.2.3) | engine fixes (`docs/PORTING.md` section 36) and the overlay and installer (section 37); races identical to master |
 | FlatOut backport (0.2.1) | lifter, kernel, renderer, sound and overlay fixes from `flatout-xbox-port`; races identical to 0.2.0 (proof race, owner replay); `docs/PORTING.md` section 35 |
 | Effects | Off / Bloom; Bloom + AO removed 2026-12-17 (it shaded road in bands, `docs/PORTING.md` section 33) |
 | Not done | performance on one M1 Pro (with 60 fps: 3x steady, 4x dips in tyre smoke); remaining unlicensed upstream (below) |
