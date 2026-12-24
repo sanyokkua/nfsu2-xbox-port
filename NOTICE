@@ -16,11 +16,11 @@ pushbuffer executor were written again from behaviour descriptions in 2026-12 an
 (https://github.com/myUdav4iik/nfsu2-ios) in engine/xboxrecomp keeps its authorship. Anyone reusing their files: keep this
 credit, and the links to their projects, with it.
 
-The game layer of this port (engine/src/nfsu2_hooks.c, nfsu2_steplock.c, nfsu2_host.c, nfsu2_logic.c,
-nfsu2_options_game.c, nfsu2_main.c, nfsu2_game.h, engine/src/overlay/nfsu2_options.cpp, the renderer's speed-blur and
+The game layer of this port (games/nfsu2/hooks.c, games/nfsu2/steplock.c, games/nfsu2/host.c, games/nfsu2/logic.c,
+games/nfsu2/options_game.c, games/nfsu2/game.c, games/nfsu2/nfsu2.h, games/nfsu2/options.cpp, the renderer's speed-blur and
 reflection switches) was written in 2026-12 from facts about the game and NFSU1's own code, without the code of
 nfsu2-sw, nfsu2-ios or NFSU2Deadware, and is this project's own MIT code (Copyright (c) 2026 sanyokkua and contributors,
-LICENSES/MIT.txt). The seed addresses in engine/config/seed_functions.json are facts about the disc (where functions
+LICENSES/MIT.txt). The seed addresses in games/nfsu2/seed_functions.json are facts about the disc (where functions
 start). None of NFSU2Deadware's code (LeoDeadware, https://github.com/LeoDeadware/NFSU2Deadware, MIT), which 0.1.x
 applied as patches, and none of nfsu2-sw's hand-written overrides remain; this project's earlier history keeps them with
 their authorship.

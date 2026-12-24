@@ -11,6 +11,63 @@ NFSU2Deadware's patches, the bash installer and the old overlay they describe we
 `default.xbe`. The research behind the 0.2.0 sections, with every address and how it was found, is in
 [research/](research/).
 
+## The porting kit's shared code (2026-12-24)
+
+`engine/`, `overlay/`, `installer/`, `mac/`, `tools/`, `tests/` and `games/common/` are now a byte-identical copy of the
+porting kit's `shared/` (`kit.lock` names the kit commit, `tools/kit_check.py` checks it; 71 files the kit does not have were
+removed: unused parts of the vendored toolkit and the bench tools). The game's own code is in `games/nfsu2/`. It was moved there
+first with the old engine, which changed nothing: the generated C was equal, and so were the seeded race's step logs (4,662
+race steps at 30 fps). Paths like `engine/src/nfsu2_hooks.c` in the sections below are now `games/nfsu2/hooks.c`.
+
+**Names.** The engine's variables `NFSU2_X` are `RECOMP_X`; the game's own keep `NFSU2_`: `NFSU2_DETAIL_DISTANCE`, `NFSU2_FPS60`,
+`NFSU2_WIDE_VIEW`, `NFSU2_MOTION_BLUR` (settings rows) and the proof tools in [AGENTS.md](../AGENTS.md). Dropped: `NFSU2_FPS_CAP`
+(worked only with the step lock off), `NFSU2_SQUARE` (a second switch over the Square Pixels row), `NFSU2_FREEZE` and
+`NFSU2_DEBUG_CTL` (developer tools on renderer hooks the shared engine does not have; section 31). `games/nfsu2/installer/`
+renames the keys of an existing `settings.ini` (0.1.x and 0.2.x), keeps the old file as `settings-before-0.2.4.ini`, moves the
+0.1.5 lines of `nfsu2x_options.txt` as the 0.2.x installer did, and can run twice.
+
+Changes for this game:
+- **Lifter:** 19,835 functions as before; the text of 1,847 differs from 0.2.3's lift (mostly flag handling). `tools/switchaudit.py`
+  reports two short switches (`sub_000C5D40`, `sub_001EFF90`); no arm is lost: the arm it misses is a function of its own that
+  the dispatch table holds, as in 0.2.3.
+- **Enter** is A only (it was A and Start).
+- **Picture:** the shape now travels with its frame. `sub_002EB7F0` is D3D's public Swap (all six callers in the title go
+  through it); its hook reports the frame's end and then calls the lifted code. Checked by eye with
+  Picture changed in a menu (16:9 to 4:3) and in a race (4:3 to Screen), with the step lock on and off.
+
+Seeded Quick Race (`NFSU2_SEED=1234ABCD`, `NFSU2_PAD_STEPS`), step logs of 0.2.3 and this tree, same Mac: identical over 4,662
+race steps at 30 fps (two runs of 0.2.3 compared the same way are too) and over 6,132 with the 60 fps tweak (both at 1x).
+
+Pictures (title, menus, race; 16:9 and 4:3) were compared by eye with 0.2.3's: no difference. The picture tool takes a frame one
+race step later than 0.2.3's. At race step 700 this tree differs from 0.2.3 in as many pixels as two runs of 0.2.3 differ from
+each other (about 37,000 of 1.6 million, the reflections on the cars). At step 300 one more thing differs, a blinking amber
+traffic light: its phase moves by up to 12 steps between two runs of 0.2.3 as well.
+
+A `settings.ini` written by 0.2.3's own menu (nine rows changed: Window, 4:3, Hor+, Show FPS with its corner and size, Detail
+Distance 6x, Gamma, Effects) came through the upgrade with each value, and the new build read it and left it unchanged.
+
+**Final kit (6abe594).** It brings the fixed order of the guest's boot heaps, more tests and the tools' fixes. The seeded race at
+60 fps is identical to 0.2.3 over 4,612 race steps, at 30 fps over 2,936 (a busy Mac: shorter runs than above). One more 60 fps
+run left the recording at race step 201 (car 4). Cause: the load's stage 6 waits for the streamer's "done" call (`sub_001CB6B0`),
+and in that run it came one main-loop step later (66 steps from the race setup to the start, not 65), the start jitter README
+names. Proof: in test builds of 0.2.3 and of this tree that hold this one call back a step, both races are identical to that run
+(5,334 and 5,379 steps) and to each other. The start count of the 60 Hz clock alone changes nothing.
+
+**Installer check of 0.2.4** (2026-12-24, headless from the DMG, throwaway homes; a fresh install each for the Stop, new-player and
+update cases):
+
+| Case | Result |
+|---|---|
+| Install; a profile made in the installed game | works; the next start says the profile has been loaded |
+| Stop after the copy, and at the start of Compile | stopped (exit 4); only the empty folders and the install log stay |
+| Wrong disc (NFS Underground) | refused: "This is an Xbox game, but not one this installer supports" |
+| Rebuild and Remove while the game runs | refused ("Quit NFS Underground 2 first"), the game goes on, the record unchanged |
+| Rebuild | saves and settings byte-identical, the profile loads |
+| Update from 0.2.3 | the profile and `nfsu2x_options.txt` byte-identical; nine settings and a changed key kept under today's names; the profile loads |
+| A copied install: Rebuild, Remove, Remove with saves | refused; all 205 files of the original (saves' disk images not hashed) and of the copy unchanged |
+| Remove, saves kept | app, game files and record gone; saves, settings and a file the player put there stay |
+| Remove with saves | nothing of the game is left |
+
 ## Migration to kit principles (0.2.0)
 
 **Cause.** The porting kit settled three principles after the first ports (porting kit, `docs/principles.md` and

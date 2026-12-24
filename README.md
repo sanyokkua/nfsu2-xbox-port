@@ -9,7 +9,7 @@
 [Known issues](#known-issues-and-limits) · [How it works](#how-it-works) · [Build from source](#build-from-source) ·
 [Changelog](CHANGELOG.md)
 
-**Version 0.2.3.** Experimental, worked on when time allows; **not actively supported**.
+**Version 0.2.4.** Experimental, worked on when time allows; **not actively supported**.
 
 ## Contents
 
@@ -57,7 +57,7 @@ On top of the original it adds what makes it play well on a Mac:
 - **Controllers and keyboard**: any controller macOS knows; the keyboard, with keys you can change.
 - **An installer app** that reads your disc image, builds the game and can rebuild or remove it later, keeping your saves.
 
-Status of 0.2.3 (the game as in 0.2.1), on an M1 Pro with macOS 27 (checked with scripted input and four play tests with a pad; the evidence is in
+Status of 0.2.4 (races come out exactly as in 0.2.3), on an M1 Pro with macOS 27 (checked with scripted input and four play tests with a pad; the evidence is in
 [docs/PORTING.md](docs/PORTING.md)):
 
 | Area | Status |
@@ -68,7 +68,7 @@ Status of 0.2.3 (the game as in 0.2.1), on an M1 Pro with macOS 27 (checked with
 | Career, saves | works: Career races, shops and garage played, saved and loaded in the play tests |
 | Controller and keyboard | played with a pad in the play tests; keyboard checked with scripted input |
 | Settings menu | every row proven or marked in the running game: [docs/settings-audit.md](docs/settings-audit.md) |
-| Installer | 0.2.3: install and the update from 0.2.2 (saves and settings kept) checked headless from the DMG; refuses to rebuild while the game runs; Finish cannot be stopped half way; Stop, Remove and the update from 0.1.5 checked on 0.2.1; the window's choose and update screens seen |
+| Installer | 0.2.4, headless from the DMG: install, Stop, Rebuild, the update from 0.2.3 (saves, settings, options and keys kept), Remove with and without the saves; refuses a wrong disc, a copied install, and Rebuild or Remove while the game runs. The update from 0.1.5 was checked on 0.2.1; the window's choose and update screens seen |
 
 Only the **USA Xbox disc** works (the European and Japanese editions have another program). Only Apple Silicon Macs.
 
@@ -98,7 +98,7 @@ Taken on an M1 Pro from test runs (a window, Resolution Scale 4x unless the shot
 
 ## Install
 
-1. **Download** `NFS-Underground-2-0.2.3.dmg` from [Releases](https://github.com/sanyokkua/nfsu2-xbox-port/releases/latest),
+1. **Download** `NFS-Underground-2-0.2.4.dmg` from [Releases](https://github.com/sanyokkua/nfsu2-xbox-port/releases/latest),
    open it. **NFS Underground 2 Installer** runs right from the disk image: copying it to Applications is not
    needed. It is not a launcher: once the game is installed you can delete it; open it from the DMG again to update or
    remove the game.
@@ -129,7 +129,7 @@ The app's icon is made from the game's own title image on your disc.
 
 ### Update from 0.1.x
 
-Open the new installer. It finds the earlier install and offers **Rebuild with 0.2.3**; it does not ask for the disc again.
+Open the new installer. It finds the earlier install and offers **Rebuild with 0.2.4**; it does not ask for the disc again.
 
 - **Saves:** 0.1.x kept the game's saves in `game/UDATA` (and `game/TDATA`). The game now keeps them in
   `saves/xboxrecomp/UDATA` and `TDATA`. Rebuild **copies** them there: the old files stay where they were, and a save that is
@@ -164,7 +164,7 @@ runs. A modern pad's bumpers stand in for the original controller's White and Bl
 |---|---|---|
 | W / S | right / left trigger | throttle / brake and reverse |
 | A / D, arrows | left stick | steering, menus |
-| Return, Keypad Enter | A (and Start) | e-brake; select; pause |
+| Return, Keypad Enter | A | e-brake; select |
 | Esc, Backspace | B | nitrous; back |
 | Space / Left Shift | X / Y | shift up / shift down |
 | E / Q | Black / White | look back / change camera |
@@ -351,7 +351,7 @@ To back up your progress, copy `saves/`. To remove the game, use **Remove** in t
 The Xbox runs the game's program, an x86 file called `default.xbe`, on an Intel CPU with Microsoft's kernel and an NVIDIA
 graphics chip. A Mac has none of these, so:
 
-- **The program is translated once, on your Mac.** xboxrecomp's translator reads `default.xbe`, finds its 19,941 functions
+- **The program is translated once, on your Mac.** xboxrecomp's translator reads `default.xbe`, finds its 19,839 functions
   and writes each as C. Apple's compiler turns that C into ARM code. The download holds none of the game.
 - **A runtime stands in for the Xbox.** What the game asks of the Xbox's kernel (threads, files, saves, timers) is done with
   macOS. The memory layout is the Xbox's own, so the game's pointers work unchanged.
@@ -360,7 +360,7 @@ graphics chip. A Mac has none of these, so:
 - **The game clock:** each race step gets exactly the Xbox's frame time (two NTSC vblanks), and steps are paced to a 60 Hz
   clock like the console's, so a race is the same on every Mac and at every setting.
 - **Sound:** the Xbox's audio chip is emulated (xemu's code) and played through SDL.
-- **Hand-written parts:** a few dozen of the game's functions are wrapped by hand (`engine/src/nfsu2_hooks.c`): the picture
+- **Hand-written parts:** a few dozen of the game's functions are wrapped by hand (`games/nfsu2/hooks.c`): the picture
   shape and wide view, the pause, the detail distance, the step lock, the movie skip, the volumes, the extra Options > Video
   rows, and places where a straight translation doesn't work.
 
@@ -410,10 +410,11 @@ flowchart TB
 
 | Folder | What |
 |---|---|
-| `engine/` | the runtime (`xboxrecomp/`), the game's hooks, step lock and the Mac host (`src/`), the settings table (`src/overlay/nfsu2_options.cpp`), seeds (`config/`), tests (`tests/`) |
+| `engine/` | the runtime (`xboxrecomp/`), the Mac host (`src/`), tests (`tests/`) |
+| `games/nfsu2/` | the game's own code: hooks, step lock, settings table (`options.cpp`), pads, seeds, tests |
 | `overlay/` | the porting kit's settings menu (Dear ImGui and the Roboto font) |
 | `installer/`, `mac/` | the installer app, its disc probe and the scripts it runs on your Mac (copy, build, icon, app) |
-| `tools/` | for developers: dependencies, release build, relift and stub check, boot check, benchmarks, the DMG, the publish check |
+| `tools/` | for developers: dependencies, release build, relift and stub check, boot check, the DMG, the publish check |
 | `tests/` | the DMG check (`dmg_no_game_code.sh`) and the installer scripts' tests |
 | `docs/` | how the port was made ([PORTING.md](docs/PORTING.md)), the research behind it (`research/`), the settings proof ([settings-audit.md](docs/settings-audit.md)), screenshots |
 
@@ -424,16 +425,16 @@ On an Apple Silicon Mac with macOS 15+, Apple's Command Line Tools, [Homebrew](h
 ```sh
 brew install cmake ninja
 python3 -m venv .venv && .venv/bin/pip install 'capstone<6'
-python3 mac/copy_disc.py <your .iso> game/extracted   # the disc's files
+python3 mac/copy_disc.py <your .iso> game/nfsu2       # the disc's files
 tools/build_deps.sh                    # SDL3 + sdl2-compat -> build/deps
-tools/build_release.sh                 # translate (engine/gen), stub check, build -> build/release/nfsu2_recomp
-tools/smoke.sh                         # boot check: 75 s, START presses, the settings menu, the last frame not black
-tools/play.sh                          # play this build (its own player folder)
+GAME_XBE=game/nfsu2/default.xbe tools/build_release.sh nfsu2   # translate, stub check, build -> build/release/nfsu2/nfsu2_recomp
+tools/smoke.sh nfsu2                   # boot check: 75 s, START presses, the settings menu, the last frame not black
+tools/play.sh nfsu2                    # play this build (its own player folder)
 tools/make_dmg.sh                      # the installer DMG, checked by tests/dmg_no_game_code.sh
 installer/test.sh                      # the installer's tests (temp folders only)
 ```
 
-Diagnostics: `RECOMP_FPS_LOG=1` (frame and GPU times), `RECOMP_FRAME_CSV=<file>`, `RECOMP_GL_DUMP=<prefix>,<frames>`,
+The engine's environment variables start with `RECOMP_`, the game's own with `NFSU2_`. Diagnostics: `RECOMP_FPS_LOG=1` (frame and GPU times), `RECOMP_FRAME_CSV=<file>`, `RECOMP_GL_DUMP=<prefix>,<frames>`,
 `NFSU2_STEP_LOG=<file>` with `NFSU2_SEED` and `NFSU2_PAD_STEPS` (race determinism logs), `NFSU2_SHOTS=<stem>:<step>,...`
 (pictures at fixed race steps), `NFSU2_OVERLAY_SCRIPT` with `NFSU2_OVERLAY_SHOT` (scripted menu steps and shots). The
 installer without a window: `NFSU2_NO_UI=1` with `NFSU2_IMPORT_ISO=<image>` and `NFSU2_INSTALL_DIR=<folder>`. Full list:

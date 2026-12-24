@@ -52,25 +52,34 @@ struct MultiGameConfigTests {
         #expect(c.game(nil) == nil && c.game("") == nil)    // several games: an id is needed
     }
 
-    /// The port's own installer.json: schema 2 with one game, nfsu2, whose app, player folder and 0.1.x marker are the
-    /// ones of the released 0.2.2 (schema 1), so an update finds that install and replaces its app.
-    @Test func thePortsConfigKeepsTheReleasedInstall() throws {
+    /// The port's own installer.json: schema 2, and each game agrees with its games/<id>/game.json.
+    @Test func thePortsConfigMatchesTheGameFiles() throws {
         let installer = Fixtures.dir.deletingLastPathComponent().deletingLastPathComponent()
         let c = try PortConfig.load(from: installer.appendingPathComponent("installer.json"))
-        #expect(c.schema == 2 && c.prefix == "NFSU2" && c.title == "NFS Underground 2")
+        #expect(c.schema == 2 && !c.prefix.isEmpty)
         let version = try String(contentsOf: installer.deletingLastPathComponent().appendingPathComponent("VERSION"), encoding: .utf8)
         #expect(c.version == version.trimmingCharacters(in: .whitespacesAndNewlines))
-        #expect(c.games.count == 1)
-        let g = try #require(c.games.first)
-        #expect((g.id, g.title, g.prefix, g.bundleId) == ("nfsu2", "NFS Underground 2", "NFSU2", "io.github.sanyokkua.nfsu2"))
-        #expect(c.game(nil)?.id == "nfsu2" && c.game("nfsu2")?.id == "nfsu2")   // one game: a probe without an id finds it too
-        #expect(g.playerFolder(home: home).lastPathComponent == "NFS Underground 2")
-        let t = g.resolvedTargets(home: home, applicationsWritable: true)
-        #expect(t.app == "/Applications/NFS Underground 2.app")
-        #expect(t.data == "/home/tester/Library/Application Support/NFS Underground 2/game")
         // 0.1.x kept the game's own saves in game/UDATA and game/TDATA: Remove and rollback must never delete them
-        #expect(g.legacyInstall?.marker == "~/Library/Application Support/{title}/game/default.xbe")
-        #expect(g.legacyInstall?.keep == ["UDATA", "TDATA"])
+        // (a port whose first release has this installer names no legacy install)
+        if let legacy = c.games.first?.legacyInstall {
+            #expect(legacy.marker == "~/Library/Application Support/{title}/game/default.xbe")
+            #expect(legacy.keep == ["UDATA", "TDATA"])
+        }
+        let gamesDir = installer.deletingLastPathComponent().appendingPathComponent("games")
+        struct GameFile: Decodable {
+            var id: String, title: String, prefix: String, bundle_id: String, space_needed_mb: Int
+        }
+        let files = try FileManager.default.contentsOfDirectory(atPath: gamesDir.path).sorted().compactMap { name -> GameFile? in
+            let url = gamesDir.appendingPathComponent(name).appendingPathComponent("game.json")
+            guard let data = FileManager.default.contents(atPath: url.path) else { return nil }
+            return try JSONDecoder().decode(GameFile.self, from: data)
+        }
+        #expect(c.games.map(\.id) == files.map(\.id))
+        // a port of one game: the installer's own prefix is that game's
+        if files.count == 1 { #expect(c.prefix == files[0].prefix) }
+        for (g, f) in zip(c.games, files) {
+            #expect((g.title, g.prefix, g.bundleId, g.spaceNeededMB) == (f.title, f.prefix, f.bundle_id, f.space_needed_mb))
+        }
     }
 
     @Test func theProbeAnswerPicksTheGame() throws {

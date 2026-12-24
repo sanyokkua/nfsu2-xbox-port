@@ -14,7 +14,7 @@
 // with their name (or id in hex) and base scheduling priority (47 user-interactive, 37 user-initiated, 31 default,
 // 20 utility). The frames line covers the flips of the same 10 s; a stutter is a flip interval over twice the target
 // (the step lock's 33.4 ms, or 16.7 ms with the 60 fps tweak; with the lock off 16.7 ms, 33.3 ms with
-// NFSU2_FPS_CAP=30, or a lower NFSU2_FPS_LIMIT).
+// RECOMP_FPS_CAP=30, or a lower RECOMP_FPS_LIMIT).
 //
 // RECOMP_FRAME_CSV=<path> writes one line per flip: flip index, host time in microseconds (mach absolute time, the
 // clock of CLOCK_UPTIME_RAW), interval in microseconds (0 for the first flip). The header line is
@@ -72,32 +72,27 @@ static uint64_t s_read, s_prev_us;
 static uint32_t s_window[WINDOW_MAX];
 static unsigned s_window_n;
 
-int nfsu2_steplock_on(void);   /* nfsu2_steplock.c: 30, 60 (60 fps tweak) or 0 (off) */
+int game_steplock_on(void);   /* the game's step lock: 0 off, else its rate */
 
 static uint64_t now_us(void)
 {
     return clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / 1000;
 }
 
-/* The flip period the game aims at: the step lock decides the flips (races at 30 fps, or 60 with the tweak), a host
- * limit below that rate still sets them (NFSU2_FPS_LIMIT=15: 66.7 ms). Read at start and at each report: the 60 fps
- * row can change between races. */
-static double frame_target_ms(void)
-{
-    double t = hc_target_ms(getenv("NFSU2_FPS_CAP"), getenv("NFSU2_FPS_LIMIT")), lim;
-    switch (nfsu2_steplock_on()) {
-    case 30: t = 1001.0 / 30.0; break;
-    case 60: t = 1001.0 / 60.0; break;
-    }
-    lim = hc_target_ms(NULL, getenv("NFSU2_FPS_LIMIT"));
-    return lim > t ? lim : t;
-}
-
 int mac_perf_init(void)
 {
     const char *csv = getenv("RECOMP_FRAME_CSV");
     s_log = hc_flag(getenv("RECOMP_FPS_LOG"), 0);
-    s_target_ms = frame_target_ms();
+    s_target_ms = hc_target_ms(getenv("RECOMP_FPS_CAP"), getenv("RECOMP_FPS_LIMIT"));
+    switch (game_steplock_on()) {   /* the step lock decides the flips: races at 30 fps, or 60 with the tweak */
+    case 30: s_target_ms = 1001.0 / 30.0; break;
+    case 61: s_target_ms = 1001.0 / 60.0; break;
+    }
+    {   // a host limit below the step lock's rate still sets the flips (RECOMP_FPS_LIMIT=15: 66.7 ms)
+        double lim = hc_target_ms(NULL, getenv("RECOMP_FPS_LIMIT"));
+        if (lim > s_target_ms)
+            s_target_ms = lim;
+    }
     if (csv && *csv) {
         s_csv = fopen(csv, "w");
         if (s_csv) {
@@ -260,10 +255,13 @@ static void report_audio(void)
     static uint64_t underruns0, dropped0;
     char pacing[512];
     uint32_t stale = 0, total = 0;
+    int apu_fps = 0;
+    float apu_busy = 0.0f;
     if (!g_apu_state)
         return;
+    mcpx_apu_rate_sample(&apu_fps, &apu_busy);
     fprintf(stderr, "[perf] APU %d frames/s (1500 = real time), frame thread %.0f%% busy\n",
-            mcpx_apu_frames_per_second(), 100.0 * mcpx_apu_utilization());
+            apu_fps, 100.0 * apu_busy);
     mcpx_apu_pacing_stats(pacing, sizeof pacing);
     fprintf(stderr, "[perf] APU pacing: %s\n", pacing);
     if (xa2_is_active()) {
@@ -284,13 +282,16 @@ static void report_frames(double wall_us)
 {
     HcFrameStats st;
     pthread_mutex_lock(&s_drain_lock);
-    double target = frame_target_ms();   /* the 60 fps row can change between races; s_target_ms stays the start's */
-    hc_frame_stats(s_window, s_window_n, wall_us / 1e6, target, &st);
+    switch (game_steplock_on()) {   /* the 60 fps row can change between races */
+    case 30: s_target_ms = 1001.0 / 30.0; break;
+    case 61: s_target_ms = 1001.0 / 60.0; break;
+    }
+    hc_frame_stats(s_window, s_window_n, wall_us / 1e6, s_target_ms, &st);
     s_window_n = 0;
     pthread_mutex_unlock(&s_drain_lock);
     fprintf(stderr, "[perf] frames: %u flips in %.1f s (%.1f fps), frame ms p50 %.2f p95 %.2f p99 %.2f max %.2f, "
             "stutters %u (> %.1f ms)\n", st.frames, wall_us / 1e6, st.fps, st.p50, st.p95, st.p99, st.max, st.stutters,
-            2.0 * target);
+            2.0 * s_target_ms);
 }
 
 static void *perf_thread(void *arg)

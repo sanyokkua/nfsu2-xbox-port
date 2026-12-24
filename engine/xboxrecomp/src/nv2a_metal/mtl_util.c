@@ -133,19 +133,6 @@ uint32_t mu_tex_levels(uint32_t w, uint32_t h, uint32_t title)
     return title < full ? title : full;
 }
 
-void mu_tex_signed_rgba16f(const uint32_t *argb, size_t n, unsigned sign, uint16_t *out)
-{
-    /* RGBA order: R is ARGB bits 16..23 (sign bit 1), G 8..15 (bit 2), B 0..7 (bit 3), A 24..31 (bit 0) */
-    static const int shift[4] = { 16, 8, 0, 24 }, flag[4] = { 2, 4, 8, 1 };
-    for (size_t i = 0; i < n; i++)
-        for (int c = 0; c < 4; c++) {
-            uint32_t b = (argb[i] >> shift[c]) & 0xFFu;
-            float v = (sign & (unsigned)flag[c]) ? (float)(int8_t)b / 127.0f : (float)b / 255.0f;
-            _Float16 h = (_Float16)(v < -1.0f ? -1.0f : v);
-            memcpy(&out[4 * i + (size_t)c], &h, sizeof h);
-        }
-}
-
 void mu_unswizzle32(uint32_t *dst, const uint8_t *src, uint32_t w, uint32_t h, int force_alpha)
 {
     uint32_t mx, my, oy = 0, x, y;
@@ -303,4 +290,131 @@ int mu_write_bmp(const char *path, const uint8_t *bgra, uint32_t w, uint32_t h, 
         fwrite(line, 1, row, f);
     }
     return fclose(f) == 0;
+}
+
+/* ======================================================================
+ * Render targets and the texture cache
+ * ====================================================================== */
+
+int mu_tex_never_target(uint32_t color)
+{
+    return color == 0x0B || color == 0x0C || color == 0x0E || color == 0x0F;
+}
+
+int mu_tex_no_alpha(uint32_t color)
+{
+    return color == 0x03 || color == 0x05 || color == 0x07 || color == 0x11 || color == 0x1C || color == 0x1E;
+}
+
+void mu_tex_signed_rgba16f(const uint32_t *argb, size_t n, unsigned sign, uint16_t *out)
+{
+    /* RGBA order: R is ARGB bits 16..23 (sign bit 1), G 8..15 (bit 2), B 0..7 (bit 3), A 24..31 (bit 0) */
+    static const int shift[4] = { 16, 8, 0, 24 }, flag[4] = { 2, 4, 8, 1 };
+    for (size_t i = 0; i < n; i++)
+        for (int c = 0; c < 4; c++) {
+            uint32_t b = (argb[i] >> shift[c]) & 0xFFu;
+            float v = (sign & (unsigned)flag[c]) ? (float)(int8_t)b / 127.0f : (float)b / 255.0f;
+            _Float16 h = (_Float16)(v < -1.0f ? -1.0f : v);
+            memcpy(&out[4 * i + (size_t)c], &h, sizeof h);
+        }
+}
+
+int mu_unit_span_uv(const float *uv, unsigned n)
+{
+    float lo = 2.0f, hi = -2.0f;
+    if (!n)
+        return 0;
+    for (unsigned i = 0; i < 2 * n; i++) {
+        float v = uv[i];
+        if (!(v >= -0.001f && v <= 1.001f))       /* NaN fails too */
+            return 0;
+        lo = v < lo ? v : lo;
+        hi = v > hi ? v : hi;
+    }
+    return hi - lo > 0.5f;
+}
+
+int mu_tex_check(uint32_t color, int is_cube, int first_use_in_frame)
+{
+    if (mu_tex_is_linear(color) && !is_cube)
+        return first_use_in_frame ? MU_CHECK_FULL : MU_CHECK_SAMPLED;
+    if (!first_use_in_frame)
+        return MU_CHECK_NONE;
+    return color == 0x0B && !is_cube ? MU_CHECK_FULL : MU_CHECK_SAMPLED;
+}
+
+int mu_target_fit(uint32_t have_pitch_w, uint32_t have_w, uint32_t have_h, uint32_t pitch_w, uint32_t w, uint32_t h)
+{
+    if (have_w == w && have_h >= h)
+        return MU_FIT_REUSE;
+    if (have_pitch_w != pitch_w)
+        return MU_FIT_NEW;
+    return w <= have_w && h <= have_h ? MU_FIT_REUSE : MU_FIT_GROW;
+}
+
+int mu_scene_ready(uint32_t votes, int warm, uint32_t cold, uint32_t warm_need)
+{
+    return votes >= (warm ? warm_need : cold);
+}
+
+int mu_scene_may_replace(uint32_t votes, uint32_t cold)
+{
+    return votes < cold;
+}
+
+unsigned mu_movie_hold(unsigned hold, int seen, unsigned n)
+{
+    if (seen)
+        return n;
+    return hold ? hold - 1 : 0;
+}
+
+int mu_present_plan(int size_ok, int got_drawable, int overlay_shot)
+{
+    if (size_ok && got_drawable)
+        return MU_PRESENT_DRAWABLE;
+    return overlay_shot ? MU_PRESENT_OFFSCREEN : MU_PRESENT_SKIP;
+}
+
+int mu_present_shows(int plan)
+{
+    return plan != MU_PRESENT_SKIP;
+}
+
+int mu_present_counts_fps(int plan)
+{
+    return plan == MU_PRESENT_DRAWABLE;
+}
+
+int mu_present_result(int plan, int shown)
+{
+    return plan == MU_PRESENT_DRAWABLE ? shown : 0;
+}
+
+void mu_offscreen_size(double drawable_w, double drawable_h, uint32_t pic_w, uint32_t pic_h, uint32_t *w, uint32_t *h)
+{
+    if (drawable_w >= 1 && drawable_h >= 1) {
+        *w = (uint32_t)drawable_w;
+        *h = (uint32_t)drawable_h;
+    } else if (pic_w && pic_h) {
+        *w = pic_w;
+        *h = pic_h;
+    } else {
+        *w = 640;
+        *h = 480;
+    }
+}
+
+double mu_gpu_busy_ms(double *busy_until, double start, double end)
+{
+    double from = fmax(start, *busy_until);
+    if (end <= from)
+        return 0.0;
+    *busy_until = end;
+    return (end - from) * 1e3;
+}
+
+int mu_fps_counter_env(const char *value)
+{
+    return value && value[0] == '1';
 }

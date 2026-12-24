@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "id": "nfsu2",
+  "title": "NFS Underground 2",
+  "disc": "Need for Speed: Underground 2 (USA)",
+  "prefix": "NFSU2",
+  "bundle_id": "io.github.sanyokkua.nfsu2",
+  "category": "public.app-category.racing-games",
+  "ready": true,
+  "not_ready_message": "",
+  "xbe": {
+    "title_id": "0x4541005A",
+    "sections": [
+      [".text", 2970052, "e45cba2e644d006be4b0c918622ee3c51f80c912"],
+      ["D3D", 66808, "ccce2a5bd11ef666a1aab2dab2930545e28518ab"],
+      ["XGRPH", 1768, "00541f93308d963115a4f6fc80f8d3ef8a3b95ca"],
+      ["XNET", 78368, "360fe1e9fb3f4238a7f43d613567feae140a19a5"],
+      ["XONLINE", 124672, "8ac6477666f72ffad695285ead6e60624019a4b9"],
+      ["DSOUND", 42092, "2b5b73ffe97b63283fc340dd8172413107b303ee"],
+      ["XPP", 37192, "74cc1223180e6cf715fac94fa4a2bb172fc9b3ea"],
+      [".rdata", 312884, "a031588df13f1ba2605b51369e9e5746bf7ac387"],
+      [".data", 314536, "7c704fd267ee509b9ad932edf06c7465593a2a2d"],
+      ["XON_RD", 5476, "15df8405265193b014cb3cecd7db63a5fa54ab5d"],
+      ["DOLBY", 29036, "c8c9142dccbd31bdca9a2d94e0acc47c2048d615"],
+      [".data1", 176, "7f154b1a51860a1447b77e7ba73968fd275ec053"],
+      ["$$XTIMAGE", 10240, "1ece2d127b430b6f4662eeb8c0ac0e84bd983e48"],
+      [".XTLID", 2120, "efd01481f45633bfc70106138673e45b921a2360"]
+    ]
+  },
+  "copy": ["default.xbe", "B3", "NFSUNDER"],
+  "data_files": ["*.bin", "*.awd", "*.bum", "*.btv", "*.bgv", "*.bgd", "*.rws", "*.lwd", "*.hwd", "*.kfs", "*.m2v", "*.txd", "*.xwb", "*.dds", "*.dat"],
+  "space_needed_mb": 3500
+}
