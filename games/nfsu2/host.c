@@ -31,7 +31,7 @@ void nfsu2_host_init(void) {}
 /* Game facts (docs/research/world-facts.md, R5): the flow state, 6 in a race; the step count, +1 a game step; the
  * race's world clock, +1 a world step, frozen while the title's pause menu is up. Unlike NFSU1's race clock it runs
  * from the race's load. The "playing" words of a scripted camera sequence stay set from the race intro through the
- * start countdown to about 3 s after the green light (play test round 1). Tested on the Quick Race grid: Start in the
+ * start countdown to about 3 s after the green light. Tested on the Quick Race grid: Start in the
  * intro's fly-by is ignored by the title (the race comes out identical), Start in the countdown opens the title's
  * pause, which holds the whole race (resumed, it goes on step for step as if never stopped). So Start is sent
  * whenever the world clock runs, and while those words are set a press the title did not take is sent again. */

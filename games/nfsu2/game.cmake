@@ -19,7 +19,7 @@ set(GAME_SOURCES
 )
 set(GAME_OPTIONS_SRC ${GAME_DIR}/options.cpp)
 set(GAME_PAD_SRC ${CMAKE_CURRENT_SOURCE_DIR}/src/common/xbox_pad.cpp)
-# The highest Resolution Scale step that held a steady frame rate in the proof race on an M1 Pro (docs/settings-audit.md,
+# The highest Resolution Scale step that held a steady frame rate in the proof race on an M1 Pro (docs/settings-audit-nfsu2.md,
 # "Resolution Scale cap"): the first start never picks more. 0 = no cap.
 set(GAME_SCALE_SMOOTH_MAX 6)
 

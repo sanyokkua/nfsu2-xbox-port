@@ -27,6 +27,7 @@ int nfsu2_option_get(int) { return 0; }
 void nfsu2_option_set(int, int) {}
 void nv2a_mtl_post_reload(void) {}
 void xa2_set_master_volume(float) {}
+void xa2_set_mute(int) {}
 volatile int nv2a_mtl_fps_overlay, nv2a_mtl_fps_corner, nv2a_mtl_fps_size;
 volatile int nv2a_vk_scale_pct, nv2a_vk_fxaa, nv2a_vk_aniso, nv2a_vk_square;
 int game_stick_range(void) { return 0; }   // as in game.c

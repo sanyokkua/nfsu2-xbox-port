@@ -2,7 +2,7 @@
 /* Copyright (c) 2026 sanyokkua and contributors. MIT License (see LICENSES/MIT.txt).
  *
  * The game clock: the Xbox step lock and its proof tools (off unless their variable is set).
- * docs/research/step-lock-30.md has the study, docs/research/step-lock-60.md the 60 fps groundwork.
+ * docs/research/step-lock-30.md has the study, docs/research/step-lock-60.md what 60 fps changes.
  *
  * The title's step (sub_001890C0) turns a frame time in seconds into a step of whole 1/3600 s ticks, carrying the
  * rounding remainder (measured against the 1/4000 s game clock) into the next step. The main loop (sub_0018A8C0)

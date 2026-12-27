@@ -41,7 +41,7 @@ static int s_choice[ROW_TOTAL] = { 1, DEFAULT_SCALE_CHOICE, 1, 4, 1 };
 static int s_scale_saved;       /* the scale was chosen by the player (file or row), so the file keeps it */
 
 /* The volume levels, in the order of the game's block (its +4 .. +0x18). The installer renames the 0.1.5 file's
- * volume lines to these keys (installer/install_steps.sh). */
+ * volume lines to these keys (games/nfsu2/installer/migrate_settings.py). */
 static const char *const k_volume_key[6] = { "volume_speech", "volume_menu", "volume_game", "volume_effects",
                                              "volume_engine", "volume_tires" };
 static float s_volume[6];

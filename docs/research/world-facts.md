@@ -1,13 +1,12 @@
-# NFSU2 (Xbox) research R4, R5, R7: detail distance, pause, picture shape
+# Picture and world: pause, detail distance, picture shape
 
-Research for the 0.2.0 migration (2026-12-15). NTSC-U `default.xbe` only (SHA-1 `428b5a70...`). How each fact was found
-is given with it: **disassembly** (capstone over the XBE), **xref** (a scan of the XBE for calls and absolute
-references), **watched** (guest memory read by the dev tool `NFSU2_WATCH` in a running game), **frames** (presented
-frames of a run). Proof status at the end of each part.
+Facts about the USA `default.xbe` (SHA-1 `428b5a70...`) and what the port builds on them. How each fact was found is given with it:
+**disassembly**, **xref** (a scan of the program for calls and absolute references), **watched** (guest memory read by `NFSU2_WATCH`
+in a running game), **frames** (pictures of a run). The parts keep their numbers R5, R4 and R7, because the code names them.
 
 ## Dev tool: `NFSU2_WATCH=<dir>`
 
-In `engine/src/nfsu2_hooks.c` (`watch_frame`, once per rendered frame):
+In `games/nfsu2/hooks.c`, once per rendered frame:
 - logs flow changes (`[watch] frame N, t s: flow a -> b, step S`) and the race intro word (`NIS a -> b`);
 - `<dir>/peek`: lines of hex addresses, or `A+off` (read the word at A, add off); a `[peek]` line on each change;
 - request files, taken every 8 frames: `snap` (content = label; writes the 64 MB of guest memory to
@@ -26,47 +25,31 @@ It changes nothing in the game; the files let a script drive the overlay without
 | its only call site | `0x001C2322`, the title's pad poll (return value ignored); the other reference is the `.XTLID` table at `0x47BE0C` | xref |
 | game flow | `[0x428E34]`: 0 -> 1 -> 3 (front end) -> 4 -> 5 (race load, intro start) -> 6 (race) | watched (every run); code compares it with 3 and 6 often |
 | step count | `[0x4289C0]`, +1 per game step; keeps running in the pause menu | watched |
-| world clock | `[0x3A4C74]` world steps (+1 per world step), `[0x3A4C68]` float seconds, `[0x428A00]` ~4000/s; updated at `0x184257-0x1842D9` (in the fact sheet's `sub_00184150`), reset at race load (near `0x180B13`); all three frozen in the title's pause menu | disassembly + watched (snapshots in pause equal; it stops 3 steps after a Start press and resumes after Resume Race) |
-| race intro | `[0x38DBB0]` = 1 while the race intro camera sequence plays (also +0x18, +0x30 of it), 0 after | watched |
+| world clock | `[0x3A4C74]` world steps (+1 per world step), `[0x3A4C68]` float seconds, `[0x428A00]` ~4000/s; updated at `0x184257-0x1842D9` (in `sub_00184150`), reset at race load (near `0x180B13`); all three frozen in the title's pause menu | disassembly + watched (snapshots in pause equal; it stops 3 steps after a Start press and resumes after Resume Race) |
+| scripted camera | `[0x38DBB0]` (also +0x18, +0x30 of it) is set from the race intro through the countdown to about 3 s after the green light (race step 0 to about 419 on the test grid; green at about 330) | watched |
+| Start in that time | the intro's fly-by ignores it; from the countdown on it opens the title's Pause menu | tried with the controller at race steps 40, 150 and 270 |
 
 Not found: a race timer that reads 0 before the green light. A search of all 64 MB for floats and ints growing at the
 rates of a race time (seconds, 1/30, 1/60, 1/1000, 1/3600, 1/4000) and for start stamps found only the world clock,
-which counts from the race's load. The world clock plus the intro word stands in for NFSU1's race clock: "not
-started" = flow is not 6 or the intro plays. (`0x3FB570` stops in pause too, but is a draw counter: one `inc` per FEng
-object while `[[0x449438]] == 4`; rejected.)
+which counts from the race's load. (`0x3FB570` stops in pause too, but it is a draw counter.)
 
-### Design (`engine/src/nfsu2_host.c`, `nfsu2_pause_pad_state`)
+### Design (`games/nfsu2/host.c`, `nfsu2_pause_pad_state`)
 
-NFSU1's pause, with NFSU1's pure decision `nfsu2_pause_read` (`nfsu2_logic.c`) unchanged:
-- runs after each successful `XInputGetState` (wrapper `sub_00337EEC` in `nfsu2_hooks.c`);
-- one decision per game step (a change of `[0x4289C0]`);
-- race clock = `[0x3A4C74]` when flow is 6 and the intro word is 0, else 0;
-- "driving" = the clock moved since the last step; "stopped" = it did not;
-- on "press", Start (`0x10`) is OR-ed into the gamepad's buttons and the packet number changed, for the steps
-  `nfsu2_pause_read` asks for; the log lines are NFSU1's.
+- It runs after each successful `XInputGetState` (wrapper `sub_00337EEC` in `hooks.c`) and decides once per game step (a
+  change of `[0x4289C0]`). The decision itself is `nfsu2_pause_read` in `logic.c`, unit-tested.
+- Race clock = `[0x3A4C74]` when the flow is 6, else 0. "Driving" = the clock moved since the last step.
+- When the menu opens while driving, Start (`0x10`) is OR-ed into the gamepad's buttons and the packet number changed.
+- When the press is not taken while the scripted camera runs, it is sent again as long as the menu stays open.
 
-The timer watchdog is not ported: no code in the XBE references NFSU1's timer wake word offset (`0x10C0`), and the
-pause worked in every run without it. That NFSU2 has no lost-timer case at all is not proven.
+No code in this program references the timer wake word that NFS Underground needs, so there is no timer watchdog.
 
 ### Proof
 
-Run world-r3 (`NFSU2_WATCH`, overlay opened by the `f1` request file):
-
-```
-[watch] frame 4023, 78.5 s: flow 5 -> 6, step 4021
-[watch] frame 4023, 78.5 s: NIS 0 -> 1, step 4021
-[pause] menu opened, no Start: not driving (flow 6, race clock 0, not started)
-[watch] frame 4450, 92.8 s: NIS 1 -> 0, step 4448
-[pause] menu opened while driving (race clock 926, step 4878): Start sent
-[pause] the game is paused (race clock stopped at 929, step 4882)
-[pause] menu opened, no Start: not driving (flow 6, race clock 929, stopped: paused or finished)
-```
-
-The last line is the overlay opened again while the title's pause menu is up: no second Start. Frames:
-`shots/world-r3/03-pause169.png` (the title's Pause menu, "Resume Race", after the overlay closed); the same in run
-world-r2 (`shots/world-r2/pause-screen-1547.png`). The pause was sent and taken twice more in r3 (race clock 1142 and
-1358). Not checked: the race end (results screen), split screen, `NFSU2_PAUSE_TEST` (it counts race steps, which the
-step lock stub does not give yet).
+- Opened while driving: `Start sent`, then `the game is paused (race clock stopped at 929)`. The title's Pause menu ("Resume Race") is on the
+  screen after the settings menu closes. Opened again there: no second Start.
+- Opened at race step 270 (countdown): paused at once. Opened at step 40 (fly-by): the sixth press is taken, at step 276.
+- Against a pause by the controller the race goes on exactly the same (PORTING-nfsu2.md, section 21).
+- `NFSU2_PAUSE_TEST=<race step>:open|close|shot,...` repeats it at fixed race steps.
 
 ## R4: Detail Distance
 
@@ -82,44 +65,22 @@ So the car measure is a size in 640-wide (640x480) pixels. For scenery, A (`[obj
 writer; the code shape is the same (A / distance x radius), but "640x480 pixels" for scenery is not proven by
 disassembly.
 
-### Design (`nfsu2_hooks.c`)
+### Design (`games/nfsu2/hooks.c`)
 
-NFSU1's: `volatile float nfsu2_detail_distance` (-1 = not set: `NFSU2_DETAIL_DISTANCE` via `nfsu2_detail_factor`,
-else 1). Read every frame (`detail_frame`, before the title's frame):
+`nfsu2_detail_distance` (the row, or `NFSU2_DETAIL_DISTANCE`) is read every frame before the title's frame:
 - scenery: the `sub_001C6900` wrapper multiplies the size by the factor (`nfsu2_detail_size`), so each model and the
   cut-offs hold that many times as far;
 - cars: the nine table floats are divided by the factor (checked once against the original values; if they differ the
   cars keep the original distances and a line says so).
 
-Factors 1, 2, 4, 6, 8; 1 writes back the original values (bit-exact). The overlay row exists already (Graphics,
-row 10).
+Factors 1, 2, 4, 6, 8; 1 writes back the original values (bit-exact).
 
 ### Proof
 
-Run world-r4, Resort Loop start grid, the title's pause menu up (the world still), 16:9, Detail changed on the overlay
-row (x1 -> x8 -> x1); `[lod]` lines per 60 frames:
-
-```
-[detail] distance x8
-[lod] frames 5101-5160, detail x8: scenery sizes > 1: 88380 original, 88380 scaled; >= 32: 49020, 88260
-[detail] distance x1 (original)
-[lod] frames 5521-5580, detail x1: scenery sizes > 1: 88380 original, 88380 scaled; >= 32: 49020, 49020
-```
-
-- Live and exact: the factor reaches the drawer the frame it is set, and at x1 the scaled sizes equal the title's own
-  (the counts are equal; the table check logged no mismatch).
-- At x8 about 39,000 more scenery sizes per 60 frames (650 a frame) pass the highest cut-off (32): those objects are
-  taken as near for the model choice.
-- Frames `shots/world-r4/00-grid-169-detail1.png`, `01-grid-169-detail8.png`, `02-grid-169-detail1-again.png`: no
-  visible difference at this place. The two x1 frames differ from each other (rain, lights: 1.45 % of pixels) more
-  than x1 from x8 (0.93 %); pixels that differ at x8 while both x1 frames agree: 8 of 4 million. So the later model
-  swaps are **not shown in a frame**: at this place the finer and coarser models (or the fog) look the same. A place
-  with a visible pop-in (a building or tree changing model while driving) was not found in the time.
-
-What "drawing only" means here and what was checked: the wrapper changes only the return value of `sub_001C6900`,
-whose only caller is the drawer; the car tables are read only by `sub_0020BC50` and `sub_00204D60`. Not checked here:
-whether those two car functions feed anything but the model choice (they are called from `0x21045E`, `0x2106BC`,
-`0x2108C4`, `0x21091D`); the step logs of another agent are to settle it.
+- Live and exact: on the start grid of Resort Loop the scaled sizes equal the title's own at factor 1. At 8 about 39,000 more scenery sizes per
+  60 frames pass the highest cut-off (`[lod]` lines).
+- Drawing only: the step logs at Original, 4x and 8x are identical, and a taxi 40 m ahead changes from the coarse to the detailed model
+  ([settings audit](../settings-audit-nfsu2.md#3-detail-distance-default)).
 
 ## R7: picture shape
 
@@ -139,82 +100,63 @@ Measured (`[proj]`, player view types 1/4/6): m00 = 1.220650 (`3F9C3E41`) at 16:
 the 4:3 one and the vertical angle shrinks (frames: the 4:3 picture shows the same width of the scene and more height).
 Its 2D is drawn at 853 wide and squeezed into 640 (anamorphic), and the HUD's side objects move to the 16:9 edges.
 
-### Design (`nfsu2_hooks.c`, `picture_frame` and wrappers)
+### Design (`games/nfsu2/hooks.c`, `picture_frame` and wrappers)
 
-One value, `xbox_video_aspect()` (the Picture row: 4:3, 16:9 or the screen's own shape), read every frame before the
-title's frame:
-- widescreen rules on above 4:3: bit 0 of `[0x3EA5DC]` and byte `[0x406CD4]` follow the shape (the D3D device keeps
-  the widescreen present flag it was made with);
+One value, the shape of the frame being drawn (`xbox_video_frame_aspect()`, from the Aspect Ratio row: 4:3, 16:9 or the screen's own shape), is
+read every frame before the title's frame:
+- widescreen rules on above 4:3: bit 0 of `[0x3EA5DC]` follows the shape (the D3D device keeps the widescreen present
+  flag it was made with). Byte `[0x406CD4]` is always 1, so every HUD package passes `sub_0013A3C0`; at 4:3 its wrapper
+  only remembers the package;
 - 4:3: the title's own 4:3 (bit off); 16:9: the title's own 16:9, nothing changed (the original words written back);
 - in between (Screen, e.g. 1.547 or 1.6): the title's rules with this shape's numbers:
   - projection: the widescreen ratio 0.5625 (and its x 0.5, x 1.21 variants) scaled to 1 / shape
     (`nfsu2_wide_ratio`, written to the builder's local before it is read, in the `sub_0004B320` wrapper at return
     `0x000A3518`); types 9 and 10 untouched;
   - 2D: `[0x3996AC]` = 480 x shape, `[0x35CA44]` = 576 / (480 x shape) (the menu un-squeeze);
-  - HUD: the offset 320 x (shape x 3/4 - 1) (`nfsu2_wide_shift`; the title's own 106.67 at 16:9, bit-exact
-    `0x42D55555`) in the `sub_001243C0` wrapper;
+  - HUD, on every wide shape: the offset 320 x (shape x 3/4 - 1) + 40 (`nfsu2_hud_edge_shift`: 146.67 at 16:9; the
+    title's own is 106.67) in the `sub_001243C0` wrapper;
 - live HUD: the packages built so far are remembered; when the shape changes, each one still loaded (found with the
   title's own `sub_0013A230`) is moved again by the difference through the title's own `sub_0013A3C0`;
-- square pixels and the present area: the renderer's existing use of `xbox_video_aspect()` (unchanged).
+- square pixels and the present area follow the same shape in the renderer.
 
 When the device was made 4:3 (`RECOMP_WIDESCREEN=0`) the hooks leave the title alone.
 
-**Hor+ (option, off):** `NFSU2_WIDE_VIEW=1` (then `NFSU2_HORPLUS=1`) scales the view camera's angle word (`[[view+0x40]+0xC4]`) by shape x 3/4
-for the duration of `sub_000A33F0`, so the vertical angle is the 4:3 one at every shape and the horizontal one grows.
-This conflicts with "16:9 like the game's own 16:9": the title's own 16:9 is Vert-. It also widens the car LOD focal
-length (`[view+0xC]`) in step with the wider angle. An experiment, not the default.
+**Wide view: Hor+** (`NFSU2_WIDE_VIEW=1`; the default is the game's own, 0). The projection builder reads the camera's angle word
+(`[[view+0x40]+0xC4]`) twice. The word is widened by shape x 3/4 (its tangent) for the horizontal read and put back before the vertical
+one, so the vertical angle is the 4:3 one at every shape. The focal length for the car models reads the original word.
 
 ### Proof
 
 Projection words (`[proj]`, player view type 1, camera settled on the grid):
 
-| Run | Picture | m00 | m11 |
+| Run | Shape | m00 | m11 |
 |---|---|---|---|
-| world-r5, device made 4:3 (`RECOMP_WIDESCREEN=0`), the true original | 4:3 | `3F9C3E41` (1.220650) | `BFC95D4C` (-1.573160) |
-| world-r4 / r3, widescreen device, Picture 4:3 | 1.333 | `3F9C3E41` | `BFC95D4C` |
-| world-r2 / r3, Picture 16:9 (the title's own) | 1.778 | `3F9C3E41` | `C00D8400` (-2.211182) |
-| world-r2, Picture Screen (display 1728x1117) | 1.547 | `3F9C3E41` | `BFF114C2` (-1.883446) |
+| device made 4:3 (`RECOMP_WIDESCREEN=0`), the true original | 4:3 | `3F9C3E41` (1.220650) | `BFC95D4C` (-1.573160) |
+| widescreen device, 4:3 | 1.333 | `3F9C3E41` | `BFC95D4C` |
+| 16:9 (the title's own) | 1.778 | `3F9C3E41` | `C00D8400` (-2.211182) |
+| Screen (display 1728x1117) | 1.547 | `3F9C3E41` | `BFF114C2` (-1.883446) |
 
 4:3 on the widescreen device equals the true original bit for bit; 16:9 is the title's own (nothing changed); Screen
 sits between them as the title's rule gives it (m11 / m00 ratio 1.543 vs the title's 1.811 at 16:9 and 1.289 at 4:3,
 both of which carry the title's own 1.21 factor).
 
-Frames, same paused place (world-r4, Resort Loop grid, 2560x1600 window shots, Mac window 16:10):
-- `shots/world-r4/00-grid-169-detail1.png` (16:9, letterboxed), `03-grid-43.png` (4:3, pillarboxed),
-  `04-grid-screen1547.png` (Screen 1.547, near full window);
-- the title's pause panel keeps its proportions at every shape (panel width / picture height 1.11 at 4:3 and 16:9):
-  square pixels, the menu un-squeezed; nothing is cut at the sides (4:3 shows the same scene width as 16:9, plus
-  height: Vert-, as the title does);
-- `shots/world-r5/00-grid-device-43-original.png`: the true original 4:3 (another moment of the grid; same panel
-  place as r4's 4:3).
+Frames at the same paused place (Resort Loop grid):
+- the title's pause panel keeps its proportions at every shape, and nothing is cut at the sides (4:3 shows the same scene width as
+  16:9, plus height);
+- driving, the minimap, the speedometer and the lap panel are inside the picture at every shape: at the 4:3 safe area at 4:3, at the
+  edges at 16:9;
+- a change of shape during a race moves the HUD at once (`[picture] HUD package HUD_SingleRace.fng on screen: moved by ...`).
+  `Chyron_IG.fng` (the race-start banner) is not loaded later in the race; it is built again with the current shape.
 
-HUD (the title hides it in its pause menu, so it was checked driving, world-r3):
-- `shots/world-r3/08-racescreen.png` (Screen 1.547), `09-race43.png` (4:3), `10-race169.png` (16:9): minimap,
-  speedometer and the lap panel inside the picture at every shape, at the 4:3 safe area at 4:3, at the edges at 16:9;
-- the shape was changed mid-race each time and the HUD followed without a new race:
-  `[picture] HUD package HUD_SingleRace.fng on screen: moved by -106.67 more (now 0.00)` and back
-  (`moved by 106.67 more (now 106.67)`, `moved by -55.39 more (now 51.28)`).
-- `Chyron_IG.fng` (the race-start banner) is not loaded later in the race and is not re-shifted then; it is built
-  again with the current shape.
-
-Hor+ (`NFSU2_WIDE_VIEW=1` (then `NFSU2_HORPLUS=1`), world-r7, same grid): m11 = `BFC95D4C` (the 4:3 one) at every shape; m00 = 0.915469 at
-16:9 (ideal 1.220650 x 0.75 = 0.915488; the angle word is an integer), 1.051947 at 1.547, `3F9C3E41` at 4:3. Frames
-`shots/world-r7/00-horplus-169.png`, `01-horplus-screen1547.png`, `02-horplus-43.png`: the scene widens at the 4:3
-height, nothing squeezed. A first version scaled the angle itself (not its tangent) and gave m00 0.769 at 16:9, 16 %
-too wide; fixed by `nfsu2_hor_plus_word`. Not checked under Hor+: culling at the picture edges while driving, the HUD
-(same as without it), cut scenes.
+Hor+, same grid: m11 = `BFC95D4C` (the 4:3 one) at every shape; m00 = 0.915469 at 16:9 (ideal 1.220650 x 0.75 = 0.915488; the angle word
+is an integer), 1.051947 at 1.547, `3F9C3E41` at 4:3. The scene widens at the 4:3 height, nothing is squeezed. The angle's
+tangent must be scaled, not the angle: scaling the angle itself is 16 % too wide.
 
 ## Not proven
 
-- R5: the race end (results), split screen, the career mode; `NFSU2_PAUSE_TEST` (needs the step lock's race step);
-  that NFSU2 never loses a timer firing (watchdog not ported).
-- R5: the race clock is the world clock, not a race timer; it reads 0 only through the intro word and the flow. A
-  race without an intro sequence (if any) would count as "driving" from the load (the clock moves during the
-  countdown); then opening the menu in the countdown sends Start, which the title's own pause accepts.
-- R4: no frame shows a later model swap (see above); scenery "640x480 pixels" not traced to A's writer; "drawing
-  only" for the car tables' two readers is left to the step logs.
-- R7: Screen and the HUD shift were seen at 1.547 only (the display here); 16:10 (1.6) and wider than 16:9 (e.g. 21:9)
-  not run. Front end, loading screen and movies at Screen not checked by frame (the 2D width and loading scale are
-  written, not looked at). Split screen (ratio x 0.5) not checked. The D3D device keeps the widescreen present flag
-  at 4:3 (no visible effect found; the picture at 4:3 equals the original's projection).
-- The `[proj]` and `[lod]` numbers come from one place (Resort Loop start); other tracks not checked.
+- R5: the race end (results), split screen, the drag and drift starts.
+- R4: where the scenery's scale A (`[object+0x80]`) is written, so that its unit is 640x480 pixels is concluded from the code's shape.
+- R7: Screen and the HUD shift were seen at 1.547 only. Shapes of 1.6 and wider than 16:9 were not run. Front end, loading screen and movies
+  at Screen were not checked by frame, split screen (ratio x 0.5) neither. Under Hor+ the picture's edges while driving and cut
+  scenes were not checked.
+- The `[proj]` and `[lod]` numbers come from one place (Resort Loop start).

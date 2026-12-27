@@ -1,7 +1,6 @@
-# NFSU2 (Xbox): what 60 fps (and 120) would mean for the game clock (R3 groundwork)
+# What 60 and 120 fps mean for the game clock
 
-2026-12-15, branch `wip/research-clock`. Marks as in `step-lock-30.md`. The owner's rules: no interpolated frames; 60
-and 120 fps only as Tweaks marked "changes game", with the physics difference measured.
+Marks as in [step-lock-30.md](step-lock-30.md). There are no interpolated frames in this port, so a faster picture means a different game step.
 
 ## 1. Why a faster picture means a different step [code]
 
@@ -25,18 +24,18 @@ is then quantised by its own rounding.
   the game clock 0.40 % faster, and every integration step is half as long. The steps are a different integration of
   the same physics: not the Xbox's car behaviour bit for bit.
 - The race intro (and every scripted camera sequence) raises the floor to 1/30 s (`sub_00044FC0`): a 1-vblank loop
-  would still step 120 ticks and play the intro at twice its speed. The prototype's 60 mode therefore keeps 2 vblanks
-  per step while the floor is 1/30 (`step_vblanks` in `nfsu2_steplock.c`).
+  would still step 120 ticks and play the intro at twice its speed. The 60 mode therefore keeps 2 vblanks
+  per step while the floor is 1/30 (`games/nfsu2/steplock.c`).
 - The 60 Hz counter `[0x3A4C58]` (`sub_00184150`) adds at least 1 a step: at 60 steps a second it stays a 60 Hz
   counter (at 30 it adds 2 a step).
 
 ## 2a. Measured: the 60 mode against the 30 lock [log]
 
-Runs `b1` (30) and `m1`/`m2` (60), the proof setup of `step-lock-30.md` section 5 (same seed, same race setup), the
+One run at 30 and two at 60, the proof setup of `step-lock-30.md` section 5 (same seed, same race setup), the
 same input in sim time: the 30 script's race steps mapped to 60 steps (`r` stays `r` up to 180, the intro, then
 `180 + 2 (r - 180)`; lengths alike).
 
-- **60 is deterministic too:** `m1`/`m2` are identical over 15,149 steps (race steps 0-15,080), every car.
+- **60 is deterministic too:** the two runs are identical over 15,149 steps (race steps 0-15,080), every car.
 - **Rates:** 60.00 steps a second, simulation 1.0000 x wall time (the 30 lock: 1.0039 x). So the game runs **0.39 %
   slower** in wall time at 60 on this 60 Hz display, as replayed.
 - **Identical through the start:** the intro (race steps 0-179) steps alike in both modes (2 vblanks, 120/121 ticks),
@@ -52,9 +51,9 @@ same input in sim time: the 30 script's race steps mapped to 60 steps (`r` stays
   +10.0 %. Positions are hundreds of metres apart after 60 s. These numbers measure the divergence, not a steady
   physics bias.
 
-So 60 is a different game in the owner's sense: the same rules, but a different integration of the car physics
+So 60 is a different game by these rules: the same rules, but a different integration of the car physics
 (about 2-6 % in the measured acceleration), a 0.4 % slower simulation in wall time, and from the first contact a
-different race. It is a Tweak "changes game", off by default.
+different race. It is a Tweak, tagged "changes game", and off by default.
 
 ## 3. 120 fps (a half-vblank step)
 
@@ -66,12 +65,11 @@ different race. It is a Tweak "changes game", off by default.
     mode has to keep overriding it, and during the intro (1/30) must step 4 vblanks per step;
   - the 60 Hz counter adds at least 1 a step, so it would run at 120 Hz (2x) [code]; its readers were not traced;
   - the per-step quantities (a step 4 times shorter than the Xbox's) change the physics further than 60 does.
-  Possible in the arithmetic, not as the original. Not prototyped and not run.
+  Possible in the arithmetic, not as the original. Not tried.
 
-## 4. Recommendation
+## 4. What the port offers
 
-- Default: the 30 lock (the Xbox's step sequence). 60 fps: a Tweak "60 fps (changes game)", using the 1-vblank step
-  (60 ticks, the intro at 2 vblanks); measured above. 120: not offered; it needs the floor overridden and leaves the
-  60 Hz counter at twice its rate.
+- Tweaks > Frame Rate: **30 (Original)**, the Xbox's step sequence, or 60, the 1-vblank step (60 ticks, the intro at 2
+  vblanks). 120 is not offered: it needs the floor overridden and leaves the 60 Hz counter at twice its rate.
 - Not measured: a straight-line test free of traffic and AI contact (top speed, braking distance), other cars, the
   manual gearbox. One track, one input script.

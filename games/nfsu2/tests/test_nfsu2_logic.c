@@ -286,38 +286,126 @@ static void test_pause(void)
     CHECK(nfsu2_pause_read(&s, 5, 0, 1, 0, &ev) == 0 && ev == NFSU2_PEV_NONE);
 }
 
-/* The stream read precheck: a 'STRM' stream with bytes pending and a buffer descriptor that is not a pointer yet. */
+/* A stream's buffer descriptor: usable when its 8 bytes lie in RAM, in the low view or the one from 0x80000000. */
 static void test_stream(void)
 {
-    CHECK(nfsu2_stream_not_ready(0x4D525453, 0x800, 0) == 1);
-    CHECK(nfsu2_stream_not_ready(0x4D525453, 0x800, 0xFFFF) == 1);
-    CHECK(nfsu2_stream_not_ready(0x4D525453, 0x800, 0xAAAAAAAA) == 1);
-    CHECK(nfsu2_stream_not_ready(0x4D525453, 0x800, 0x10000) == 0);
-    CHECK(nfsu2_stream_not_ready(0x4D525453, 0x800, 0x80123450) == 0);
-    CHECK(nfsu2_stream_not_ready(0x4D525453, 0, 0) == 0);            /* nothing pending: the original answers */
-    CHECK(nfsu2_stream_not_ready(0x4D525454, 0x800, 0) == 0);        /* not a stream */
+    static const uint32_t good[] = { 0x00010000, 0x00123451, 0x03FFFFF8, 0x80000000, 0x80123450, 0x83FFFFF8 };
+    static const uint32_t bad[] = { 0, 1, 0xFFFF, 0x03FFFFF9, 0x04000000, 0x7FFFFFFF, 0x83FFFFF9, 0x84000000, 0xAAAAAAAA,
+                                    0xFFFFFFFF };
+    for (size_t i = 0; i < sizeof good / sizeof good[0]; i++)
+        CHECK(nfsu2_stream_desc_usable(good[i]) == 1);
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++)
+        CHECK(nfsu2_stream_desc_usable(bad[i]) == 0);
 }
 
-/* Hold A to skip a movie: 1.5 s held (analog level 0x40 or more) while a movie plays, once per movie. */
-static void test_skip(void)
+/* ---- hold A to skip a movie ---- */
+
+enum { PAD_A = 0x1000, PAD_B = 0x2000, DEC_1 = 0x50000, DEC_2 = 0x60000 };
+
+/* Pad and frame every 10 ms for the ticks [from, to): how many skips, and the tick of the last one. */
+static int movie_run(Nfsu2MovieSkip *m, uint32_t pad, int level, uint32_t decoder, int shown, int from, int to, int *at)
 {
-    Nfsu2Skip s;
-    float p = -1.0f;
-    memset(&s, 0, sizeof s);                                        /* zeroed = armed */
-    CHECK(nfsu2_skip_tick(&s, 0, 255, 0.0, &p) == 0 && p == 0.0f);  /* no movie */
-    CHECK(nfsu2_skip_tick(&s, 1, 0x3F, 1.0, &p) == 0 && p == 0.0f); /* under the held level */
-    CHECK(nfsu2_skip_tick(&s, 1, 0x40, 2.0, &p) == 0 && p == 0.0f); /* the hold starts */
-    CHECK(nfsu2_skip_tick(&s, 1, 255, 2.75, &p) == 0 && fabsf(p - 0.5f) < 1e-6f);
-    CHECK(nfsu2_skip_tick(&s, 1, 0, 3.0, &p) == 0 && p == 0.0f);    /* let go: from the start again */
-    CHECK(nfsu2_skip_tick(&s, 1, 255, 3.1, &p) == 0 && p == 0.0f);
-    CHECK(nfsu2_skip_tick(&s, 1, 255, 4.5, &p) == 0 && p < 1.0f);
-    CHECK(nfsu2_skip_tick(&s, 1, 255, 4.6, &p) == 1 && p == 1.0f);  /* 1.5 s: skip, once */
-    CHECK(nfsu2_skip_tick(&s, 1, 255, 9.0, &p) == 0 && p == 0.0f);
-    nfsu2_skip_arm(&s);                                             /* the next movie */
-    CHECK(nfsu2_skip_tick(&s, 1, 255, 9.1, &p) == 0 && p == 0.0f);  /* a hold carried over counts from here */
-    CHECK(nfsu2_skip_tick(&s, 0, 255, 10.0, &p) == 0 && p == 0.0f); /* the movie ended on its own */
-    CHECK(nfsu2_skip_tick(&s, 1, 255, 10.1, &p) == 0 && p == 0.0f);
-    CHECK(nfsu2_skip_tick(&s, 1, 255, 11.6, &p) == 1);
+    int skips = 0;
+    for (int t = from; t < to; t++) {
+        if (pad)
+            nfsu2_movie_pad(m, pad, level, t / 100.0);
+        if (nfsu2_movie_frame(m, decoder, shown, t / 100.0)) {
+            skips++;
+            *at = t;
+        }
+    }
+    return skips;
+}
+
+static void test_movie_skip(void)
+{
+    Nfsu2MovieSkip m;
+    int at = 0;
+#define NEW_MOVIE() (memset(&m, 0, sizeof m), nfsu2_movie_path(&m), at = 0)
+
+    /* 1.5 s ends the movie, once, however long A stays down or is pressed again */
+    NEW_MOVIE();
+    CHECK(movie_run(&m, PAD_A, 0, DEC_1, 1, 100, 200, &at) == 0);
+    CHECK(movie_run(&m, PAD_A, 255, DEC_1, 1, 200, 900, &at) == 1 && at == 350);
+    CHECK(movie_run(&m, PAD_A, 0, DEC_1, 1, 900, 910, &at) == 0);
+    CHECK(movie_run(&m, PAD_A, 255, DEC_1, 1, 910, 1200, &at) == 0);
+
+    /* a shorter press does nothing; one read with A up starts the time again */
+    NEW_MOVIE();
+    CHECK(movie_run(&m, PAD_A, 255, DEC_1, 1, 100, 250, &at) == 0);
+    CHECK(movie_run(&m, PAD_A, 0, DEC_1, 1, 250, 251, &at) == 0);
+    CHECK(movie_run(&m, PAD_A, 255, DEC_1, 1, 251, 600, &at) == 1 && at == 401);
+
+    /* down from 0x40 */
+    NEW_MOVIE();
+    CHECK(movie_run(&m, PAD_A, 0x3F, DEC_1, 1, 100, 500, &at) == 0);
+    CHECK(movie_run(&m, PAD_A, 0x40, DEC_1, 1, 500, 700, &at) == 1 && at == 650);
+
+    /* any pad: the other one's reads with A up do not break the hold, and two short holds do not add up */
+    NEW_MOVIE();
+    for (int t = 100; t <= 250; t++) {
+        nfsu2_movie_pad(&m, PAD_A, 0, t / 100.0);
+        nfsu2_movie_pad(&m, PAD_B, 200, t / 100.0);
+        CHECK(nfsu2_movie_frame(&m, DEC_1, 1, t / 100.0) == (t == 250));
+    }
+    NEW_MOVIE();
+    CHECK(movie_run(&m, PAD_A, 255, DEC_1, 1, 100, 200, &at) == 0);
+    CHECK(movie_run(&m, PAD_B, 255, DEC_1, 1, 200, 300, &at) == 0);
+
+    /* a pad no longer read stops counting; the same pad back after the gap starts from zero */
+    NEW_MOVIE();
+    CHECK(movie_run(&m, PAD_A, 255, DEC_1, 1, 100, 240, &at) == 0);
+    CHECK(movie_run(&m, 0, 0, DEC_1, 1, 240, 1000, &at) == 0);
+    CHECK(movie_run(&m, PAD_A, 255, DEC_1, 1, 1000, 1200, &at) == 1 && at == 1150);
+
+    /* more handles than places (pads plugged in again): the newest still counts */
+    NEW_MOVIE();
+    for (uint32_t h = 1; h <= 6; h++)
+        nfsu2_movie_pad(&m, h, 255, 1.0 + h / 100.0);
+    CHECK(movie_run(&m, 7, 255, DEC_1, 1, 200, 400, &at) == 1 && at == 350);
+
+    /* the next movie, A still down: its own full 1.5 s from its first frame. Told apart by a path ... */
+    NEW_MOVIE();
+    CHECK(movie_run(&m, PAD_A, 255, DEC_1, 1, 100, 300, &at) == 1 && at == 250 && m.path_ok);
+    nfsu2_movie_path(&m);
+    CHECK(movie_run(&m, PAD_A, 255, DEC_1, 1, 300, 600, &at) == 1 && at == 450 && m.path_ok);
+    /* ... by a new decoder alone (its path is then not known) ... */
+    CHECK(movie_run(&m, PAD_A, 255, DEC_2, 1, 600, 900, &at) == 1 && at == 750 && !m.path_ok);
+    /* ... or by the screen having been without a movie */
+    nfsu2_movie_off(&m);
+    CHECK(movie_run(&m, PAD_A, 255, DEC_2, 1, 900, 1200, &at) == 1 && at == 1050);
+
+    /* a hold begun in one movie does not carry its time into the next */
+    NEW_MOVIE();
+    CHECK(movie_run(&m, PAD_A, 255, DEC_1, 1, 100, 240, &at) == 0);
+    CHECK(movie_run(&m, PAD_A, 255, DEC_2, 1, 240, 500, &at) == 1 && at == 390);
+
+    /* no movie on the screen: that time does not count, seen by a frame or by the pad read alone */
+    NEW_MOVIE();
+    CHECK(movie_run(&m, PAD_A, 255, DEC_1, 0, 100, 500, &at) == 0);
+    CHECK(movie_run(&m, PAD_A, 255, DEC_1, 1, 500, 600, &at) == 0 && m.path_ok);
+    for (int t = 600; t < 800; t++) {
+        nfsu2_movie_off(&m);
+        nfsu2_movie_pad(&m, PAD_A, 255, t / 100.0);
+    }
+    CHECK(movie_run(&m, PAD_A, 255, DEC_1, 1, 800, 1000, &at) == 1 && at == 950);
+
+    /* exact times do not fail by rounding; a millisecond less is too short */
+    for (int end = 0; end < 2; end++) {
+        NEW_MOVIE();
+        for (int i = 0; i < 15; i++) {
+            nfsu2_movie_pad(&m, PAD_A, 255, 3.1 + i / 10.0);
+            CHECK(nfsu2_movie_frame(&m, DEC_1, 1, 3.1 + i / 10.0) == 0);
+        }
+        nfsu2_movie_pad(&m, PAD_A, 255, end ? 4.6 : 4.599);
+        CHECK(nfsu2_movie_frame(&m, DEC_1, 1, 4.6) == end);
+    }
+
+    /* NFSU2_SKIP */
+    CHECK(!nfsu2_movie_skip_on("0"));
+    CHECK(nfsu2_movie_skip_on(NULL) && nfsu2_movie_skip_on("") && nfsu2_movie_skip_on("1"));
+    CHECK(nfsu2_movie_skip_on("00") && nfsu2_movie_skip_on("off"));
+#undef NEW_MOVIE
 }
 
 /* A row of the game's own menus: left and right step through the choices and wrap; other messages change nothing. */
@@ -396,7 +484,7 @@ int main(void)
     test_wide();
     test_step_lock();
     test_pause();
-    test_skip();
+    test_movie_skip();
     test_menu_step();
     test_text_repoint();
     test_volumes();

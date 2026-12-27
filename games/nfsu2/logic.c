@@ -15,57 +15,75 @@
 #include <strings.h>
 #include <sys/stat.h>
 
-/* ---- CRT memmove and the stream precheck ------------------------------------------------------------------------ */
+/* ---- streams -------------------------------------------------------------------------------------------------- */
+/* Guest RAM is 64 MB, seen at 0 and again at 0x80000000. Nothing usable lies below the game image. */
+#define NFSU2_IMAGE_BASE 0x00010000u
+#define NFSU2_RAM_SIZE 0x04000000u
+#define NFSU2_RAM_MIRROR 0x80000000u
+/* The reader reads 8 bytes from a descriptor, so all of them must be inside RAM. */
+#define NFSU2_DESC_BYTES 8u
 
-int nfsu2_stream_not_ready(uint32_t magic, uint32_t pending, uint32_t descriptor)
+/* 1 if desc can safely be used as a buffer descriptor pointer. Alignment is not known, so it is not tested. */
+int nfsu2_stream_desc_usable(uint32_t desc)
 {
-    return magic == 0x4D525453u && pending && (descriptor < 0x10000u || descriptor == 0xAAAAAAAAu);
+    const uint32_t last = NFSU2_RAM_SIZE - NFSU2_DESC_BYTES;
+
+    if (desc >= NFSU2_IMAGE_BASE && desc <= last) {
+        return 1;
+    }
+    return desc >= NFSU2_RAM_MIRROR && desc <= NFSU2_RAM_MIRROR + last;
 }
 
 /* ---- save scan ------------------------------------------------------------------------------------------------ */
+/* A save is <title_dir>/<folder>/<stem>.nfs. */
 
-/* <title dir>/<folder>/<stem>.nfs. Folders starting with '.' are skipped. A file counts when its name is at least
- * 5 characters, ends in .nfs in any case, has a stem of at most 31 characters, and can be stat'ed. The newest
- * modification time wins; on a tie the later one in directory order. */
+enum { STEM_MAX = 31 };
+
+/* Length of the stem of a save's file name, 0 when it is not one. */
+static size_t save_stem_len(const char *name)
+{
+    size_t len = strlen(name);
+
+    if (len < 5 || len > STEM_MAX + 4 || strcasecmp(name + len - 4, ".nfs") != 0)
+        return 0;
+    return len - 4;
+}
+
 int nfsu2_scan_saves(const char *title_dir, char *stem, size_t cap)
 {
-    int count = 0;
+    DIR *title = title_dir ? opendir(title_dir) : NULL;
+    struct dirent *folder, *file;
     time_t newest = 0;
-    DIR *top = opendir(title_dir);
-    struct dirent *f;
+    int count = 0;
 
     if (cap)
         stem[0] = 0;
-    if (!top)
+    if (!title)
         return 0;
-    while ((f = readdir(top))) {
-        char folder[1536];
-        DIR *fd;
-        struct dirent *g;
-        if (f->d_name[0] == '.')
+    while ((folder = readdir(title)) != NULL) {
+        char path[1024];                            /* PATH_MAX: opendir takes nothing longer */
+        DIR *saves;
+
+        if (folder->d_name[0] == '.' ||
+            snprintf(path, sizeof path, "%s/%s", title_dir, folder->d_name) >= (int)sizeof path ||
+            (saves = opendir(path)) == NULL)
             continue;
-        snprintf(folder, sizeof folder, "%s/%s", title_dir, f->d_name);
-        if (!(fd = opendir(folder)))
-            continue;
-        while ((g = readdir(fd))) {
-            char path[2048];
+        while ((file = readdir(saves)) != NULL) {
+            size_t len = save_stem_len(file->d_name);
             struct stat st;
-            size_t len = strlen(g->d_name);
-            if (len < 5 || strcasecmp(g->d_name + len - 4, ".nfs") || len - 4 > 31)
-                continue;
-            snprintf(path, sizeof path, "%s/%s", folder, g->d_name);
-            if (stat(path, &st))
+
+            if (!len || fstatat(dirfd(saves), file->d_name, &st, 0) != 0)
                 continue;
             count++;
-            if (st.st_mtime >= newest && cap > len - 4) {
+            if (len < cap && (!stem[0] || st.st_mtime > newest)) {      /* an empty stem: none chosen yet */
                 newest = st.st_mtime;
-                memcpy(stem, g->d_name, len - 4);
-                stem[len - 4] = 0;
+                memcpy(stem, file->d_name, len);
+                stem[len] = 0;
             }
         }
-        closedir(fd);
+        closedir(saves);
     }
-    closedir(top);
+    closedir(title);
     return count;
 }
 
@@ -274,35 +292,72 @@ int nfsu2_detail_size(int size, float factor)
     return s > 2e9 ? (size > 2000000000 ? size : 2000000000) : (int)s;
 }
 
-/* ---- hold A to skip a movie ---------------------------------------------------------------------------------- */
+/* ---- hold A to skip a movie ---- */
 
-void nfsu2_skip_arm(Nfsu2Skip *s)
+int nfsu2_movie_skip_on(const char *value)
 {
-    s->done = 0;
-    s->holding = 0;
+    return !value || strcmp(value, "0") != 0;
 }
 
-int nfsu2_skip_tick(Nfsu2Skip *s, int movie_on, unsigned level, double now, float *progress)
+void nfsu2_movie_pad(Nfsu2MovieSkip *m, uint32_t handle, int a_level, double now)
 {
-    double held;
-    *progress = 0.0f;
-    if (!movie_on || s->done || level < 0x40) {
-        s->holding = 0;
+    int k = 0, down = a_level >= NFSU2_MOVIE_A_DOWN;
+
+    for (int i = 0; i < NFSU2_MOVIE_PADS; i++) {
+        if (m->pad[i].handle == handle) {
+            k = i;
+            break;
+        }
+        if (m->pad[i].read < m->pad[k].read)    /* a new handle takes the place of the pad not read for longest */
+            k = i;
+    }
+    if (m->pad[k].handle != handle || !m->pad[k].down || now - m->pad[k].read > NFSU2_MOVIE_READ_GAP_S)
+        m->pad[k].since = now;
+    m->pad[k].handle = handle;
+    m->pad[k].down = down;
+    m->pad[k].read = now;
+}
+
+void nfsu2_movie_off(Nfsu2MovieSkip *m)
+{
+    m->open = 0;
+}
+
+void nfsu2_movie_path(Nfsu2MovieSkip *m)
+{
+    m->open = 0;
+    m->path_new = 1;
+}
+
+int nfsu2_movie_frame(Nfsu2MovieSkip *m, uint32_t decoder, int on_screen, double now)
+{
+    if (decoder != m->decoder) {                /* another movie, with or without a new path */
+        m->decoder = decoder;
+        m->open = 0;
+        m->path_ok = 0;
+    }
+    if (m->path_new) {
+        m->path_new = 0;
+        m->path_ok = 1;
+    }
+    if (!on_screen) {
+        m->open = 0;
         return 0;
     }
-    if (!s->holding) {
-        s->holding = 1;
-        s->since = now;
+    if (!m->open) {
+        m->open = 1;
+        m->ended = 0;
+        m->start = now;
     }
-    held = (now - s->since) / NFSU2_SKIP_HOLD_S;
-    if (held < 1.0 - 1e-9) {          /* a hair under: 1.5 s measured as 4.6 - 3.1 */
-        *progress = held > 0.0 ? (float)held : 0.0f;
-        return 0;
+    for (int i = 0; i < NFSU2_MOVIE_PADS && !m->ended; i++) {
+        double from = m->pad[i].since > m->start ? m->pad[i].since : m->start;
+        /* a microsecond of slack: 4.6 - 3.1 is a little less than 1.5 */
+        if (m->pad[i].down && m->pad[i].read - from >= NFSU2_MOVIE_HOLD_S - 1e-6) {
+            m->ended = 1;
+            return 1;
+        }
     }
-    *progress = 1.0f;
-    s->done = 1;
-    s->holding = 0;
-    return 1;
+    return 0;
 }
 
 /* ---- the game's menu rows, its text table, its volumes -------------------------------------------------------- */

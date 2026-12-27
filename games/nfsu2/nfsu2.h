@@ -60,9 +60,8 @@ unsigned long long nfsu2_steplock_steps(void);   /* game steps so far */
 void     nfsu2_steplock_probe(int kind, uint32_t ret, uint32_t ret2);  /* NFSU2_PROBE: random draws, clock reads */
 
 /* ---- decisions without runtime or guest (logic.c) ---- */
-/* The stream read precheck (sub_00072F90): 1 when a stream (first word of its header = 'STRM') has bytes pending
- * but its buffer descriptor is not a pointer yet (under 0x10000, or the allocator's fill 0xAAAAAAAA). */
-int   nfsu2_stream_not_ready(uint32_t magic, uint32_t pending, uint32_t descriptor);
+/* 1 when a stream's buffer descriptor (+0xC) points into guest RAM, so the reader (sub_00072F90) may use it. */
+int   nfsu2_stream_desc_usable(uint32_t desc);
 int   nfsu2_scan_saves(const char *title_dir, char *stem, size_t cap);
 float nfsu2_hud_shift(float centre, float aspect);
 float nfsu2_wide_shift(double aspect);              /* NFSU2's widescreen HUD offset at a shape (106.67 at 16:9) */
@@ -101,13 +100,24 @@ typedef struct {
 } Nfsu2Pause;
 unsigned nfsu2_pause_read(Nfsu2Pause *s, unsigned gen, int open, int driving, int paused, int *event);
 
-/* Hold A to skip a movie (the logos and story movies ignore a press). Zeroed = armed; nfsu2_skip_arm re-arms it for the
- * next movie. One tick per movie frame: movie_on = a movie is on, level = the A button's analog level (held at 0x40 or
- * more), now in seconds. Returns 1 once, when A has been held NFSU2_SKIP_HOLD_S; *progress is 0..1 (0 when not held). */
-#define NFSU2_SKIP_HOLD_S 1.5
-typedef struct { int done, holding; double since; } Nfsu2Skip;
-void nfsu2_skip_arm(Nfsu2Skip *s);
-int  nfsu2_skip_tick(Nfsu2Skip *s, int movie_on, unsigned level, double now, float *progress);
+/* Hold A to skip a movie. The hooks report each pad read, each movie path and each decoded frame; times are seconds of
+ * one clock that only goes forward. Start with a zeroed struct. A hold is measured from the later of the press and the
+ * movie's first frame on the screen to the pad's last read, so a pad that is no longer read stops counting. */
+enum { NFSU2_MOVIE_PADS = 4, NFSU2_MOVIE_A_DOWN = 0x40 };   /* the title counts A as down from this level */
+#define NFSU2_MOVIE_HOLD_S 1.5
+#define NFSU2_MOVIE_READ_GAP_S 0.25                         /* a longer time between two reads of a pad breaks its hold */
+typedef struct {
+    struct { uint32_t handle; int down; double since, read; } pad[NFSU2_MOVIE_PADS];
+    uint32_t decoder;       /* of the newest frame */
+    double start;           /* the movie's first frame on the screen */
+    int open, ended;        /* a movie is on the screen; it was already told to end */
+    int path_new, path_ok;  /* a path came and no frame since; the newest path belongs to this movie */
+} Nfsu2MovieSkip;
+void nfsu2_movie_pad(Nfsu2MovieSkip *m, uint32_t handle, int a_level, double now);
+void nfsu2_movie_path(Nfsu2MovieSkip *m);       /* the title has made the next movie's path */
+void nfsu2_movie_off(Nfsu2MovieSkip *m);        /* no movie is on the screen */
+int  nfsu2_movie_frame(Nfsu2MovieSkip *m, uint32_t decoder, int on_screen, double now);  /* 1: end this movie now */
+int  nfsu2_movie_skip_on(const char *value);    /* NFSU2_SKIP's value: only "0" is off */
 
 /* The game's own menu rows: the choice after a message (left 0x9120409E steps down, right 0xB5971BF1 up, both wrap;
  * any other message keeps it). n choices; an out-of-range choice counts from the first. */

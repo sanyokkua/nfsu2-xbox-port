@@ -3,15 +3,15 @@
 //
 // options.cpp: NFS Underground 2's table for the settings overlay (overlay/overlay_options.h; spec:
 // porting-kit docs/settings-overlay.md, sections 7 and 8). Rows are the port's own: the Metal renderer's picture
-// options and picture effects (their values in options_game.c; Resolution Scale, Picture and Car Reflections
+// options and picture effects (their values in options_game.c; Resolution Scale, Aspect Ratio and Car Reflections
 // are also rows of the game's own Options > Video, hooks.c), the host's sound volume and the keyboard.
 //
 // Not here: 120 fps and Vibration.
 // Detail Distance: hooks.c (sub_001C6900 and the car table).
 //
-// Live: every row. 60 fps changes between races (steplock.c), so a race never changes its step half way.
+// Live: every row. Frame Rate changes between races (steplock.c), so a race never changes its step half way.
 //
-// No Frame Rate row: the races always run at the Xbox's 30 fps, the step lock (steplock.c); 60 fps
+// Frame Rate is a Tweak: by default the races run at the Xbox's 30 fps, the step lock (steplock.c); 60 fps
 // changes the game's physics, so it is the one Tweak.
 #include <cmath>
 #include <cstdlib>
@@ -111,9 +111,9 @@ static OverlayRow g_rows[] = {   // not const: the scale row's default and help 
    "Also in Options > Video.",
    k_scale_sized, N_SCALE, DEFAULT_SCALE /* the display's best step: overlay_game_rows */, 0, 0, 0, 0, 0, get_scale, set_scale,
    0, 0, scale_row_update},
-  {OV_GRAPHICS, 0, "Picture",
-   "Chooses the shape of the picture. 4:3 is the Xbox's own; 16:9 and Screen show more at the sides.",
-   "Screen takes this display's shape: no bars on a 16:10 Mac. Nothing is ever cut off.",
+  {OV_GRAPHICS, 0, "Aspect Ratio",
+   "Chooses the shape of the picture. 4:3 is the Xbox's own; 16:9 and Screen fill a wide screen. Wide view decides how.",
+   "Screen takes this display's shape: no bars on a 16:10 Mac.",
    "None. Wider than 16:9 stays 16:9. Also in the game: Options > Video.",
    k_screen, COUNT(k_screen), 1, 0, 0, "RECOMP_SCREEN", k_screen_v, apply_picture, 0, 0, 0, 0, 0},
   {OV_GRAPHICS, 0, "Wide view",
@@ -171,11 +171,12 @@ static OverlayRow g_rows[] = {   // not const: the scale row's default and help 
    "Changes how bright the whole picture is.", "Original is the Xbox's look. Modern is brighter. Warm is yellower and darker.",
    "Movies and menus change too.",
    k_gamma, COUNT(k_gamma), 0, 0, 0, "RECOMP_GAMMA", k_gamma_v, apply_gamma, 0, 0, 0, 0, 0},
-  {OV_GRAPHICS, 0, "Effects",
+  {OV_GRAPHICS, 0, "Bloom",
    "Adds a soft glow around bright lights: street lamps, neon and headlights.",
    "Races and the garage glow a little. The 2D menus and movies do not change.",
    "A little slower, mostly at big scales.",
    k_fx, COUNT(k_fx), 0, 0, 0, "RECOMP_EFFECTS", k_fx_v, apply_fx, 0, 0, 0, 0, 0},
+  ROWS_LOOK
   {OV_GRAPHICS, 0, "Motion Blur",
    "The game's own speed blur: when the car goes fast, a soft copy of the street is laid over the picture. On is the "
    "Xbox's look.",
@@ -189,15 +190,16 @@ static OverlayRow g_rows[] = {   // not const: the scale row's default and help 
    "Sets how loud the whole game is.", "Music, engines and effects all change together.",
    "None. The game's own sliders in Options > Audio still work on top.",
    k_pct, COUNT(k_pct), 10, 0, 0, "RECOMP_VOLUME", k_pct_v, apply_volume, 0, 0, 0, 0, 0},
+  ROW_MUTE
 
   // Tweaks: change the original game
-  {OV_TWEAKS, 0, "60 fps",
+  {OV_TWEAKS, 0, "Frame Rate",
    "Runs races at 60 pictures a second instead of the Xbox's 30, with a shorter game step.",
    "Smoother motion in races. Menus run at 60 either way.",
    "Not the Xbox's own physics: the game takes twice as many shorter steps. Measured: the cars feel the same, but "
    "take about 3 to 6 percent longer to reach 60 and 100 km/h, so lap times and races can come out a little different. "
    "Changes at once in the menus; during a race, from the next race, so a race never changes half way.",
-   k_off_on, COUNT(k_off_on), 0, 0, 1, "NFSU2_FPS60", k_01, apply_fps60, 0, 0, 0, 0, 0},
+   k_rate, COUNT(k_rate), 0, 0, 1, "NFSU2_FPS60", k_01, apply_fps60, 0, 0, 0, 0, 0},
 
   // Controls (the diagram, the test and the key table come from the core)
   {OV_CONTROLS, 0, "Keyboard as Controller",
@@ -215,7 +217,7 @@ static void nfsu2_paths(OverlayPaths *out) {
 // stick_as_dpad 0: the Xbox console has sticks, the field does nothing here.
 static const OverlayGameInfo g_info = {"NFS Underground 2", "Xbox", OV_PAD_XBOX, nfsu2_paths, 0};
 
-// What each control does in the game and its default keys. Seen in NFSU2 (docs/settings-audit.md, Controls): A selects and
+// What each control does in the game and its default keys. Seen in NFSU2 (docs/settings-audit-nfsu2.md, Controls): A selects and
 // B goes back in the menus (the pause menu's own hints), Start pauses, R accelerates, and the left stick steers (Options >
 // Player > "Steer With: Left Thumbstick" is the default), so the D-pad's left and right do not steer by default. The other
 // buttons' race functions are not yet checked against the game's own screens. The keys are the ones
@@ -225,7 +227,7 @@ static const OverlayGameInfo g_info = {"NFS Underground 2", "Xbox", OV_PAD_XBOX,
 static const OverlayControl g_controls[] = {
   {XB_R, "Throttle", "W", nullptr},
   {XB_L, "Brake, reverse", "S", nullptr},
-  {XB_A, "E-brake; select in menus", "Return|Keypad Enter", nullptr},
+  {XB_A, "Handbrake; select in menus", "Return|Keypad Enter", nullptr},
   {XB_B, "Nitrous; back in menus", "Escape|Backspace", nullptr},
   {XB_X, "Shift up", "Space", nullptr},
   {XB_Y, "Shift down; help in menus", "Left Shift", nullptr},
@@ -244,13 +246,12 @@ static const OverlayControl g_controls[] = {
 };
 
 static const char *const g_about[] = {
-  "Built on xboxrecomp (sp00nz, MIT), xemu (LGPL-2.1) and nfsu1-sw. Thanks to nfsu2-sw, nfsu2-ios and"
-  " NFSU2Deadware. Full credits: the README.",
+  "Built on xboxrecomp (sp00nz, MIT), with the sound chip of xemu (LGPL-2.1). Full credits: the README.",
   "Not affiliated with Electronic Arts or Microsoft. Build " PORT_COMMIT ", macOS arm64, Metal.",
   nullptr,
 };
 
-// The game's own Options > Video has a Picture row too (hooks.c). It reads and changes this table's row, so the
+// The game's own Options > Video has an Aspect Ratio row too (hooks.c). It reads and changes this table's row, so the
 // two always agree and settings.ini keeps the choice. Called on the game thread; row_choose takes the core's lock to save.
 static const OverlayRow *picture_row(void) {
   for (const OverlayRow &r : g_rows)
@@ -259,7 +260,7 @@ static const OverlayRow *picture_row(void) {
 }
 
 // The picture's shape for the Resolution Scale sizes: 4:3, 16:9, or Screen = the display's own (at most 16:9, at least
-// 4:3, as mac_main.c's picture_aspect). The first start's step uses the Picture row's default (16:9): the settings are
+// 4:3, as mac_main.c's picture_aspect). The first start's step uses the Aspect Ratio row's default (16:9): the settings are
 // not read yet.
 static double picture_aspect(int choice, int dw, int dh) {
   if (choice == 0) return 4.0 / 3.0;

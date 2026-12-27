@@ -39,6 +39,7 @@ extern void sub_002F1D80_gen(void);   /* D3D vblank handler */
 extern void sub_002F22F0_gen(void);   /* D3D PGRAPH software-method handler */
 extern void sub_002F0D10_gen(void);   /* D3D: load the DAC palette (the scan-out gamma ramp) */
 extern void sub_00072F90_gen(void);   /* stream: read what is buffered */
+extern void sub_002535AC_gen(void);   /* asynchronous files: call me back when the operation is done */
 extern void sub_0032EB65_gen(void);   /* DirectSound: post a command to the DSP */
 extern void sub_000AEA90_gen(void);   /* render one frame: every view's projection, the 3D and the 2D passes */
 extern void sub_00337EEC_gen(void);   /* XInputGetState(handle, state), stdcall */
@@ -146,21 +147,69 @@ void sub_002EB7F0(void)
 
 /* ---- streams -------------------------------------------------------------------------------------------------- */
 
-/* cdecl (stream). The title's reader looks at the request's +8 (the pending count) and +0xC (the buffer descriptor)
- * first and takes the stream's lock only after, so the stream thread can still be writing them; with guest threads
- * running in parallel it then follows the allocator's fill 0xAAAAAAAA. Until the descriptor is a pointer, answer
- * "no data" (0, which the caller retries) and let the other guest threads run. */
-void sub_00072F90(void)
-{
-    uint32_t stream = MEM32(esp + 4);
+/*
+ * Streaming: two locks are always taken in one order. The game's main thread takes the streaming lock, then a file
+ * queue's lock (0x00186D00). The file thread took them the other way round: this function (asynchronous files: call me
+ * back when the operation is done) runs the callback at once, inside the queue's lock, when the operation is done
+ * already, and streaming's callbacks take the streaming lock. Each thread then waited for the other for ever. For those
+ * two callbacks the streaming lock comes first. It is recursive; nothing here waits for the disc.
+ */
+#define NFSU2_STREAMING_LOCK  0x0042876Cu
+#define NFSU2_STREAMING_OPENED 0x00185A10u   /* the file is open: queue its first read */
+#define NFSU2_STREAMING_READ   0x00183B70u   /* the read is done */
 
-    if (stream && nfsu2_stream_not_ready(MEM32(MEM32(stream)), MEM32(stream + 8), MEM32(stream + 0xC))) {
-        recomp_spin_yield();
-        eax = 0;
-        esp += 4;
+void sub_002535AC(void)
+{
+    const uint32_t callback = MEM32(esp + 8);
+    uint32_t result;
+
+    if (callback != NFSU2_STREAMING_OPENED && callback != NFSU2_STREAMING_READ) {
+        sub_002535AC_gen();
         return;
     }
-    sub_00072F90_gen();
+    ecx = NFSU2_STREAMING_LOCK;
+    PUSH32(esp, 0x002535ACu);
+    sub_00251C41();                      /* take */
+    sub_002535AC_gen();
+    result = eax;
+    ecx = NFSU2_STREAMING_LOCK;
+    PUSH32(esp, 0x002535ACu);
+    sub_00251C4C();                      /* release */
+    eax = result;
+}
+
+/*
+ * Stream reader at 0x00072F90. It looks at the pending bytes (+8) and the descriptor pointer (+0xC) before it takes
+ * its lock. Another guest thread fills both, so the reader can see bytes while the pointer is not written yet, and
+ * crashes. In that case we answer "nothing to read now"; the callers ask again later.
+ */
+#define NFSU2_STREAM_TAG 0x4d525453u /* "STRM" */
+
+void sub_00072F90(void)
+{
+    const uint32_t stream = MEM32(esp + 4);
+
+    /* A null stream and a wrong tag are handled by the game's code. */
+    if (stream == 0 || MEM32(MEM32(stream)) != NFSU2_STREAM_TAG) {
+        sub_00072F90_gen();
+        return;
+    }
+
+    /*
+     * The pointer alone decides. Once it is usable it stays so for the game's later reads. While it is not, the game's
+     * code must not run even if nothing is pending now: it reads +8 again, and bytes may have arrived by then.
+     */
+    if (nfsu2_stream_desc_usable(MEM32(stream + 0xc))) {
+        sub_00072F90_gen();
+        return;
+    }
+
+    /* With nothing pending this is just what the game would answer, so only wait when bytes are there. */
+    if (MEM32(stream + 8) != 0) {
+        recomp_spin_yield();
+    }
+    eax = 0;
+    esp += 4; /* ret: drop the return address, the caller removes the argument */
 }
 
 /* ---- NFSU2_WATCH=<dir>: a dev tool for finding game facts ------------------------------------------------------
@@ -583,80 +632,55 @@ static void hud_reshift(double a)
 /* ---- movies ----------------------------------------------------------------------------------------------------
  * The movies (EA and THX logos, the presenter, the story) are VP6 streams; the title's own decoder runs lifted.
  * Decoding is timed: every 300 frames a [movie] line gives the mean and worst decode time and the frames per second.
- *
- * The logos and the story movies ignore a press. Holding A for 1.5 s ends the movie the way the title ends one it
- * cannot play: the message the movie start sends then (sub_0016CD70: thiscall sub_00166300 on the front end 0x406C60,
- * message 0xC3960EB9, 0; the movie screen's handler stops the movie). A movie is on while [0x3FBBF4] is set and
- * [0x3FBBFC] is 1. Once per movie: armed again when the title builds a movie's file name, or a new decoder starts.
- * NFSU2_SKIP=0 turns it off. There is no progress bar: the renderer in this tree has no hook to draw one. */
-#define MOVIE_ON        0x003FBBF4u
+ * A held for 1.5 s ends the movie on the screen (NFSU2_SKIP=0: off). When is decided in logic.c; the end is the title's
+ * own, for a movie it cannot play: a message to the front end. */
+#define MOVIE_SHOWN     0x003FBBF4u   /* not 0, and MOVIE_STATE 1: a movie is on the screen */
 #define MOVIE_STATE     0x003FBBFCu
-#define FE_OBJECT       0x00406C60u
-#define FE_MOVIE_END    0xC3960EB9u
+#define FRONT_END       0x00406C60u
+#define MSG_MOVIE_END   0xC3960EB9u
 
-enum { PAD_SLOTS = 4 };
-static struct { uint32_t handle; unsigned a; double at; } s_pad_a[PAD_SLOTS];   /* the A level per pad, as last read */
-static Nfsu2Skip s_skip;
-static char s_movie[64];
+static Nfsu2MovieSkip s_movie;
+static char s_movie_path[128];
 
-/* After the title's XInputGetState (game thread): the A button's analog level of that pad (XINPUT_STATE +6). */
-static void movie_pad_state(uint32_t handle, uint32_t state)
+static int movie_skip_on(void)
 {
-    int i, free_slot = -1;
-    for (i = 0; i < PAD_SLOTS && s_pad_a[i].handle != handle; i++)
-        if (!s_pad_a[i].handle && free_slot < 0)
-            free_slot = i;
-    if (i == PAD_SLOTS) {
-        if (free_slot < 0)
-            return;
-        i = free_slot;
-        s_pad_a[i].handle = handle;
+    static int on = -1;
+    if (on < 0) {
+        on = nfsu2_movie_skip_on(getenv("NFSU2_SKIP"));
+        fprintf(stderr, "[movie] hold A for %.1f s to skip a movie: %s\n", NFSU2_MOVIE_HOLD_S,
+                on ? "on" : "off (NFSU2_SKIP=0)");
     }
-    s_pad_a[i].a = MEM8(state + 6);
-    s_pad_a[i].at = wall_s();
+    return on;
 }
 
-static unsigned movie_pad_level(double now)
+static int movie_on_screen(void)
 {
-    unsigned best = 0;
-    for (int i = 0; i < PAD_SLOTS; i++)
-        if (s_pad_a[i].handle && now - s_pad_a[i].at < 0.25 && s_pad_a[i].a > best)
-            best = s_pad_a[i].a;
-    return best;
+    return MEM32(MOVIE_SHOWN) != 0 && MEM32(MOVIE_STATE) == 1;
 }
 
-static void movie_end_now(void)
+/* One pad was read: state is its XINPUT_STATE. A movie that ended is seen here too, as no frame follows its last. */
+static void movie_pad(uint32_t handle, uint32_t state)
 {
-    uint32_t keep_eax = eax, keep_ecx = ecx, keep_edx = edx, args[2] = { FE_MOVIE_END, 0 };
-    guest_call_this(sub_00166300, FE_OBJECT, 2, args);
+    if (!movie_skip_on())
+        return;
+    if (!movie_on_screen())
+        nfsu2_movie_off(&s_movie);
+    nfsu2_movie_pad(&s_movie, handle, MEM8(state + 6), wall_s());
+}
+
+/* A frame is about to be decoded. The title's code around the decoder goes on with eax, ecx and edx as they were. */
+static void movie_frame(uint32_t decoder)
+{
+    static const uint32_t end_movie[2] = { MSG_MOVIE_END, 0 };
+    uint32_t keep_eax = eax, keep_ecx = ecx, keep_edx = edx;
+
+    if (!movie_skip_on() || !nfsu2_movie_frame(&s_movie, decoder, movie_on_screen(), wall_s()))
+        return;
+    fprintf(stderr, "[movie] skipped (A held): %s\n", s_movie.path_ok ? s_movie_path : "path not known");
+    guest_call_this(sub_00166300, FRONT_END, 2, end_movie);
     eax = keep_eax;
     ecx = keep_ecx;
     edx = keep_edx;
-}
-
-static void movie_hold_check(uint32_t decoder, double now)
-{
-    static int on = -1;
-    static uint32_t last_decoder;
-    float progress;
-    int on_screen;
-
-    if (on < 0) {
-        const char *e = getenv("NFSU2_SKIP");
-        on = !(e && !strcmp(e, "0"));
-        fprintf(stderr, "[movie] hold A 1.5 s to skip: %s\n", on ? "on" : "off (NFSU2_SKIP=0)");
-    }
-    if (!on)
-        return;
-    if (decoder != last_decoder) {
-        last_decoder = decoder;
-        nfsu2_skip_arm(&s_skip);
-    }
-    on_screen = MEM32(MOVIE_ON) != 0 && MEM32(MOVIE_STATE) == 1;
-    if (nfsu2_skip_tick(&s_skip, on_screen, movie_pad_level(now), now, &progress)) {
-        fprintf(stderr, "[movie] skipping %s: A was held down for 1.5 s\n", s_movie[0] ? s_movie : "the movie");
-        movie_end_now();
-    }
 }
 
 static unsigned long s_decode_batch;   /* frames in the current timing batch; a new movie starts a new one */
@@ -669,7 +693,7 @@ void sub_002618F0(void)
     static double sum, worst, batch_t0;
     double t0 = wall_s(), dt;
 
-    movie_hold_check(MEM32(esp + 4), t0);
+    movie_frame(MEM32(esp + 4));
     sub_002618F0_gen();
     dt = (wall_s() - t0) * 1000.0;
     if ((batch = ++s_decode_batch) == 1) {
@@ -690,14 +714,11 @@ void sub_002618F0(void)
 void sub_00129610(void)
 {
     uint32_t buf = MEM32(esp + 4);
-    int i;
     sub_00129610_gen();
     s_decode_batch = 0;
-    for (i = 0; i < (int)sizeof s_movie - 1 && buf && MEM8(buf + (uint32_t)i); i++)
-        s_movie[i] = (char)MEM8(buf + (uint32_t)i);
-    s_movie[i] = 0;
-    nfsu2_skip_arm(&s_skip);
-    fprintf(stderr, "[movie] next file: %s\n", s_movie);
+    hud_text(buf, s_movie_path, sizeof s_movie_path);
+    nfsu2_movie_path(&s_movie);
+    fprintf(stderr, "[movie] next: %s\n", s_movie_path);
 }
 
 /* ---- the game's volume levels ----------------------------------------------------------------------------------
@@ -777,7 +798,7 @@ static void volume_frame(void)
 
 static const char *const k_own_text[] = {
     "Resolution Scale", "1x", "1.5x", "2x", "2.5x", "3x", "4x", "5x", "6x", "7x", "8x",
-    "Picture", "4:3", "16:9", "Screen", "Car Reflections", "Every frame",
+    "Aspect Ratio", "4:3", "16:9", "Screen", "Car Reflections", "Every frame",
 };
 enum { OWN_TEXTS = (int)(sizeof k_own_text / sizeof k_own_text[0]) };
 static uint32_t s_own_addr[OWN_TEXTS];
@@ -1040,8 +1061,8 @@ void sub_00337EEC(void)
     uint32_t handle = MEM32(esp + 4), state = MEM32(esp + 8);
     sub_00337EEC_gen();
     if (eax == 0) {
-        movie_pad_state(handle, state);
         nfsu2_steplock_pad_state(state);
+        movie_pad(handle, state);               /* what the title sees, so a pad script can skip too */
         nfsu2_pause_pad_state(state);
     }
 }

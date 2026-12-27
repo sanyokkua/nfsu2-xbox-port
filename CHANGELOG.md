@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.2.5 (2026-12-27)
+
+This update adds settings for the picture and the sound. It also fixes a rare stop before the opening movie. The game plays as in 0.2.4.
+
+### Game
+
+- Fixed: rarely, the game stopped for ever before the opening movie.
+
+### Settings
+
+- New: **Sharpening**, **Saturation**, **Warmth** and **Mute**. The picture and the sound stay as they were until you change them.
+- New: **HDR**, for screens that can show it. It is experimental and off.
+- Changed: some settings have new names. **Picture** is now **Aspect Ratio**, **Effects** is **Bloom**, **60 fps** is **Frame Rate**. What you chose stays.
+
+### Installer
+
+- Fixed: if the new app cannot be copied completely, for example because the disk is full, the old app comes back.
+
+### Technical
+
+- Changed: parts of the engine are written again, and the port uses the newest shared code of the porting kit.
+- Changed: the project is now under the MIT license, except xemu's sound chip files (LGPL-2.1-or-later).
+
+### Good to know
+
+- The first start after the update prepares the graphics again and can take a little longer.
+
 ## 0.2.4 (2026-12-24)
 
 ### Fixes
@@ -18,7 +45,7 @@
 - The engine, settings menu, installer and tools now come from one shared code base (porting-kit), the same in all Xbox ports.
 - The game's code is translated by the newer translator, which follows the Xbox processor more exactly.
 - The game's memory is laid out the same way at every start.
-- Environment variables have new names (docs/PORTING.md). The installer renames the keys in an existing `settings.ini` and keeps the old file.
+- Environment variables have new names. The installer renames the keys in an existing `settings.ini` and keeps the old file.
 
 The first start after the update prepares the graphics again and can take a little longer.
 
@@ -28,7 +55,7 @@ Already installed? Open the new installer and choose **Rebuild**: it does not as
 
 Shared engine fixes from the Harry Potter 1 Xbox port ([hp1-xbox-port](https://github.com/sanyokkua/hp1-xbox-port)):
 the lifter, the guest kernel, the USB pad path, the renderer and the build. Races come out exactly as in 0.2.2 (step logs
-identical, see [PORTING section 36](docs/PORTING.md#36-backport-from-the-hp1-port-2026-12-21-023)). Update with the
+identical, see [PORTING section 36](docs/PORTING-nfsu2.md#36-backport-from-the-hp1-port-2026-12-21-023)). Update with the
 installer's **Rebuild**; saves and settings stay.
 
 ### For players
@@ -37,7 +64,7 @@ installer's **Rebuild**; saves and settings stay.
   up once instead of at every register access. The game binary is 19.8 MB instead of 25.0 MB. Same game.
 - **Fewer short stalls** from the pad and kernel paths: the pad's completion runs as soon as the controller's interrupt
   returns (not at the next vblank), the USB controller serves new work at once, and an event set hands over to the waiting
-  thread by its wake count. HP1 lost 150 ms at times on these paths; NFSU2's frame times are in PORTING section 36.
+  thread by its wake count. HP1 lost 150 ms at times on these paths.
 - Races and pictures are unchanged: the seeded race is identical to 0.2.2 step by step.
 - **The mouse pointer is hidden over the game at once**: at the start, after a switch to full screen, after Cmd+Tab back
   and when the settings menu closes, even with the mouse still. It shows only while the settings menu is open. (In the HP1
@@ -109,7 +136,7 @@ settings stay.
 
 - **Smoother in busy scenes**: the part that prepares each draw for the Mac's GPU does less work per vertex. Same picture,
   same game. (Measured in NFS Underground: the per-draw culling test went from 0.97 to 0.75 microseconds.)
-- Races and pictures are unchanged: the seeded race is identical to 0.2.1 step by step. Play-tested by the owner on
+- Races and pictures are unchanged: the seeded race is identical to 0.2.1 step by step. Play-tested on
   2026-12-20: no issues.
 
 ## 0.2.1 (2026-12-19)
@@ -127,7 +154,7 @@ with the installer's **Rebuild**; saves and settings stay.
 - **Sound:** voice volume changes ramp over each 32-sample block instead of jumping, the resampler is Hermite
   instead of linear (less hiss on pitched-down sounds), a looping sound plays its last sample on each lap, and the output
   limiter leaves everything below 80 % of full scale untouched (it was a soft curve over all levels). Levels in a race
-  are the same within 0.3 dB; nothing clips. Heard in the owner's play test (2026-12-19): no fault.
+  are the same within 0.3 dB; nothing clips. Heard in the play test (2026-12-19): no fault.
 - **Play-tested** with a pad on 2026-12-19 (the new settings menu, races, sound): no glitches.
 - **Xbox Live:** the console reports no network link. Choosing Xbox Live, Yes, then Create New Account and OK still closes
   the game, as the Xbox leaves it for the dashboard there; the other Xbox Live menus open and close as before.
@@ -143,13 +170,13 @@ with the installer's **Rebuild**; saves and settings stay.
 - Relift: 19,839 functions (19,941 in 0.2.0; 104 gone, 2 added): about 100 starts were the padding before switch tables, decoded table data;
   3 new seeds (the CRT's sinh entry `0x2D85C4`, which the int3 rule dropped, and two indirect-call targets on the Xbox
   Live paths, `0x271472` and `0x30684A`, that were missing in 0.2.0 too). Stub check: 5 stubs, 0 real code.
-- **Same races:** the seeded proof race (30 fps, 4:3) and the owner's recorded drive (60 fps tweak, Screen, Hor+, 16,786
+- **Same races:** the seeded proof race (30 fps, 4:3) and a recorded drive (60 fps tweak, Screen, Hor+, 16,786
   race steps) give step logs identical to 0.2.0's in every race-step field but the host frame time, with every fix in.
 - Kernel: thread objects for `GetExitCodeThread`; setjmp buffers of returned frames dropped; `MEM_COMMIT` widens to 16 KB
   host pages; `PhyGetLinkState` reports no link; heap physical addresses carry a tag (the APU no longer reads the arena in
   their place); file buffers in committed extended memory are the title's own. The dashboard launch refusal from FlatOut
   is in the shared kernel but off for this game (`RECOMP_DASHBOARD_LAUNCH=exit`): NFSU2 frees its state before it asks,
-  and came back into the menus to crash (`docs/PORTING.md` section 35).
+  and came back into the menus to crash (`docs/PORTING-nfsu2.md` section 35).
 - Renderer: viewport methods write transform constants 58/59; the colour clear value in the surface's format; the PVIDEO
   overlay; a render target the title overwrites with a texture is dropped; the title's scan-out gamma ramp is applied at
   present (NFSU2 loads an identity ramp, so the picture is unchanged).
@@ -210,7 +237,7 @@ and your saves and settings stay.
 - **120 fps is removed**: the game steps at least 1/60 s each time, so 120 pictures a second ran the game at double speed.
 - **Defaults back to the original:** the car models' level of detail, its switching distances and the reflection's redraw
   pattern are the Xbox's own again. Effects start Off; Master Volume at 100 %.
-- **Bloom + AO is removed** from Effects (now Off or Bloom): in the owner's play test the ambient occlusion shaded flat
+- **Bloom + AO is removed** from Effects (now Off or Bloom): in the play test the ambient occlusion shaded flat
   road in hard light-and-dark bands under bridges and street lights. A saved Bloom + AO becomes Bloom.
 - Removed: Vibration (no row; the runtime cannot scale the rumble yet), Draw Distance (replaced by Detail Distance), the
   Performance Overlay row (now Show FPS), Reset page.
@@ -226,19 +253,19 @@ and your saves and settings stay.
   body; `0x00257291`, a setter after a byte table); the stub check notes one reviewed jump-table misdecode (`0x00257295`).
   19,941 functions are translated. A conditional jump reached from two compares of different widths (`cmp cl, 5` and
   `cmp edi, eax`) now reads the compare snapshot instead of a never-taken fallback; this changes 10 functions, among them
-  the part-category lock (`sub_00146150`, `docs/PORTING.md` section 32) and a streamed-section skip test (`sub_001CB460`),
+  the part-category lock (`sub_00146150`, `docs/PORTING-nfsu2.md` section 32) and a streamed-section skip test (`sub_001CB460`),
   which moves the race start by 4 game steps: a race no longer replays as in earlier 0.2.0 builds.
 - Lifter: a conditional jump reached from paths that set the flags with different instructions (`sub` and `cmp`,
   `test` and `cmp`, `inc` and `add`, different carries) now reads the flags each path wrote at its end instead of a
   never-taken fallback. This changes 31 functions, among them the `HUFF` decompressor, a front-end option step and the
-  SIMD float minimum and maximum (`docs/PORTING.md` section 32); the seeded proof race and the owner's bridge lap are
+  SIMD float minimum and maximum; the seeded proof race and the bridge lap are
   unchanged. A jump that still has no answer is a lift-time warning.
 - Step lock: every main-loop step (`sub_001890C0`) gets the title's flip interval in NTSC vblanks; flips are paced to the
   vblanks owed; more than 4 steps behind is given up (a pause, never a burst). The race starts with the rounding carry at 0.
   A step clock feeds the one race-state counter read (a collision tag) and the car sound objects' timers.
 - Proof tools: `NFSU2_SEED`, `NFSU2_PAD_STEPS`, `NFSU2_STEP_LOG`, `NFSU2_STALL`, `NFSU2_PROBE`, `NFSU2_SHOTS`,
   `NFSU2_WATCH` (see `AGENTS.md`). The extras that make a race replay exactly (a random state of its own for the sound code
-  and one particle emitter, a fixed race start) are on only with `NFSU2_SEED` (owner's decision, 2026-12-16).
+  and one particle emitter, a fixed race start) are on only with `NFSU2_SEED` (decided 2026-12-16).
 - Picture: the title's own 16:9 is Vert-; Picture and Wide view follow `xbox_video_aspect()` every frame (projection ratio,
   2D width, HUD offset, a live re-shift of the HUD packages). Detail Distance scales the scenery size test
   (`sub_001C6900`) and divides the car LOD tables.
@@ -248,7 +275,7 @@ and your saves and settings stay.
   **bold** shows as bold; Remove with "delete my saves" no longer leaves an empty folder; the DMG check says why when the
   DMG cannot be mounted. Space needed: 3.5 GB.
 - Docs: a new README, AGENTS.md, `installer/README.md`, the research in `docs/research/`, the migration sections in
-  `docs/PORTING.md`. The old patch folder `docs/upstream-patches/` is gone.
+  `docs/PORTING-nfsu2.md`. The old patch folder `docs/upstream-patches/` is gone.
 - Credits: none of NFSU2Deadware's or SpeedBreaker's code is left, so NFSU2Deadware's license file is removed; the README
   still thanks LeoDeadware.
 

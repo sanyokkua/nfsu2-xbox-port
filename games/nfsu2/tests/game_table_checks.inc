@@ -4,7 +4,7 @@
 // NFS Underground 2: its part of games/common/tests/table_test.cpp.
 #include "tests/null_draw.h"
 
-// Picture defaults to 16:9: the title's own widescreen, which the port has started with since 0.1 (docs/PORTING.md).
+// Aspect Ratio defaults to 16:9: the title's own widescreen, which the port has started with since 0.1 (docs/PORTING-nfsu2.md).
 static const char *const kPictureDefault = "fit";
 
 // The game's own functions that the options table calls, stubbed.
@@ -33,12 +33,12 @@ static void game_table_checks(const OverlayRow *rows) {
   std::set<int> sections;
   for (int i = 0; i < n; i++) {
     sections.insert(rows[i].section);
-    // only the 60 fps row changes the original game, and it is off by default
+    // only the Frame Rate row changes the original game, and it is off by default
     CHECK((rows[i].tweak != 0) == (rows[i].section == OV_TWEAKS));
-    CHECK(!rows[i].tweak || (!std::strcmp(rows[i].label, "60 fps") && rows[i].def == 0));
+    CHECK(!rows[i].tweak || (!std::strcmp(rows[i].label, "Frame Rate") && rows[i].def == 0));
     CHECK(rows[i].key || (rows[i].get && rows[i].set));       // a row kept in nfsu2x_options.txt has no key
   }
-  CHECK(n == 18);
+  CHECK(n == 23);
   CHECK(sections.count(OV_GRAPHICS) && sections.count(OV_SOUND) && sections.count(OV_CONTROLS) && !sections.count(OV_OTHER));   // Other: the core's own rows
   CHECK(sections.count(OV_TWEAKS));
 
@@ -61,18 +61,17 @@ static void game_table_checks(const OverlayRow *rows) {
   CHECK(std::string(overlay_game_info()->title) == "NFS Underground 2" && overlay_game_info()->pad == OV_PAD_XBOX);
 
   // rows do what they say
-  const OverlayRow *fx = find("Effects");
+  const OverlayRow *fx = find("Bloom");
   CHECK(fx != nullptr);
   CHECK(fx->def == 0 && std::string(fx->values[fx->def]) == "off");   // the default is the original look
-  CHECK(fx->n == 2);                                        // Off, Bloom: Bloom + AO was removed (PORTING 33)
+  CHECK(fx->n == 2);                                        // Off, On: Bloom + AO was removed (PORTING 33)
   row_choose(fx, 1);
   CHECK(std::string(getenv("RECOMP_AO")) == "0" && std::string(getenv("RECOMP_EFFECTS")) == "bloom");
   row_choose(fx, 0);
   CHECK(std::string(getenv("RECOMP_AO")) == "0" && std::string(getenv("RECOMP_BLOOM")) == "0" && std::string(getenv("RECOMP_EFFECTS")) == "off");
   row_choose(fx, 1);
   CHECK(std::string(getenv("RECOMP_AO")) == "0" && std::string(getenv("RECOMP_BLOOM")) == "0.35");
-  CHECK(find("Frame Rate") == nullptr);                     // the races always run at the Xbox's 30
-  const OverlayRow *fps60 = find("60 fps");
+  const OverlayRow *fps60 = find("Frame Rate");
   CHECK(fps60 != nullptr && !fps60->restart && std::string(fps60->key) == "NFSU2_FPS60");
   row_choose(fps60, 1);
   CHECK(sl_fps60_want == 1);                             // live: the step lock takes it outside a race
@@ -140,15 +139,15 @@ static void game_table_checks(const OverlayRow *rows) {
   CHECK(std::string(getenv("RECOMP_VOLUME")) == "30");
   row_choose(find("Resolution Scale"), 2);
   CHECK(g_opt[1] == 2);                                    // OPT_SCALE
-  CHECK(!find("Picture")->restart);                         // live: the host reshapes the picture at once
-  row_choose(find("Picture"), 2);
+  CHECK(!find("Aspect Ratio")->restart);                         // live: the host reshapes the picture at once
+  row_choose(find("Aspect Ratio"), 2);
   CHECK(std::string(getenv("RECOMP_SCREEN")) == "screen" && g_picture == "screen");
-  row_choose(find("Picture"), 0);
+  row_choose(find("Aspect Ratio"), 0);
   CHECK(std::string(getenv("RECOMP_SCREEN")) == "4:3" && g_picture == "4:3");
   // the game's own Picture row (Options > Video) reads and sets this row: the menu shows its choice, the host reshapes
   CHECK(nfsu2_picture_get() == 0);
   nfsu2_picture_choose(1);
-  CHECK(row_value(find("Picture")) == 1 && nfsu2_picture_get() == 1);
+  CHECK(row_value(find("Aspect Ratio")) == 1 && nfsu2_picture_get() == 1);
   CHECK(std::string(getenv("RECOMP_SCREEN")) == "fit" && g_picture == "fit");
   nfsu2_picture_choose(0);
   const OverlayRow *kb = find("Keyboard as Controller");
@@ -160,13 +159,13 @@ static void game_table_checks(const OverlayRow *rows) {
   row_choose(kb, 1);
   CHECK(std::string(getenv("RECOMP_KEYBOARD")) == "1" && core().map.keys_mode == KEYS_NO_PAD);
 
-  // The defaults, one by one (docs/settings-audit.md): the Xbox's own value where the game had the setting, otherwise the
+  // The defaults, one by one (docs/settings-audit-nfsu2.md): the Xbox's own value where the game had the setting, otherwise the
   // port's choice. The game-owned rows must also name the game's own defaults (nfsu2_options_test).
   static const char *const defaults[][2] = {
-    {"Display mode", "Full Screen"}, {"Picture", "16:9"}, {"Show FPS", "Off"}, {"FPS Corner", "Top left"}, {"FPS Size", "Medium"},
+    {"Display mode", "Full Screen"}, {"Aspect Ratio", "16:9"}, {"Show FPS", "Off"}, {"FPS Corner", "Top left"}, {"FPS Size", "Medium"},
     {"Anti-Aliasing", "On"}, {"Anisotropic Filtering", "16x"}, {"Square Pixels", "On"}, {"Car Reflections", "On"},
     {"Detail Distance", "4x"}, {"Motion Blur", "On"},
-    {"Gamma", "Original"}, {"Effects", "Off"}, {"Master Volume", "100%"}, {"60 fps", "Off"},
+    {"Gamma", "Original"}, {"Bloom", "Off"}, {"Master Volume", "100%"}, {"Frame Rate", "30 (Original)"},
     {"Keyboard as Controller", "Without a controller"}};
   for (const auto &d : defaults) {
     const OverlayRow *r = find(d[0]);
@@ -174,7 +173,7 @@ static void game_table_checks(const OverlayRow *rows) {
   }
 
   CHECK(find("Resolution Scale")->def == 5);                 // 4x on an unknown display
-  {   // Resolution Scale: the first run takes this display's best step (16:9, the Picture default), never above the
+  {   // Resolution Scale: the first run takes this display's best step (16:9, the Aspect Ratio default), never above the
       // measured cap (GAME_SCALE_SMOOTH_MAX); an unknown display keeps 4x. Each choice names its size and tier.
     auto first = [](int w, int h) {
       g_disp_w = w; g_disp_h = h;
@@ -300,7 +299,7 @@ static void game_table_checks(const OverlayRow *rows) {
     }
   }
   // the focused row (and every line of the 18-line key table) is inside the rows area, which ends above the help panel,
-  // at several window shapes: the owner could not see the last rows of Graphics and Controls
+  // at several window shapes: the last rows of Graphics and Controls could not be seen
   for (float w : {960.0f, 1280.0f, 2560.0f, 3456.0f}) {
     float h = w == 960.0f ? 720.0f : w == 3456.0f ? 2234.0f : w * 9 / 16;
     for (int s : visible_sections()) {
